@@ -132,12 +132,28 @@ def upsert_version(index: dict, channel_id: str, channel_title: str, channel_des
         channel["title"] = channel_title
         channel["description"] = channel_desc
 
+    existing = next((v for v in channel["versions"] if v["version"] == version_entry["version"]), None)
+    if existing and "timestamp" in existing:
+        version_entry["timestamp"] = existing["timestamp"]
     # De-dupe: drop any existing entry for the same version, then prepend the
     # new one so versions[0] is always the newest (matches official convention).
     channel["versions"] = [v for v in channel["versions"] if v["version"] != version_entry["version"]]
     channel["versions"].insert(0, version_entry)
     channel["versions"] = channel["versions"][:keep]
     return index
+
+
+def read_api_version(repo_root, target):
+    path = os.path.join(repo_root, "targets", target, "api_symbols.csv")
+    try:
+        with open(path) as fh:
+            for line in fh:
+                parts = line.strip().split(",")
+                if len(parts) >= 3 and parts[0] == "Version" and parts[1] == "+":
+                    return parts[2]
+    except OSError:
+        return None
+    return None
 
 
 def main():
@@ -160,12 +176,18 @@ def main():
             f"No sdk_zip file found in {args.dist_dir} — did you run `./fbt updater_package` first?"
         )
 
-    version_entry = {
-        "version": args.version,
-        "changelog": args.changelog,
-        "timestamp": int(time.time()),
-        "files": files,
-    }
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    target = next((f["target"] for f in files if f.get("type") == "sdk_zip"), None)
+    if not target and files:
+        target = files[0]["target"]
+    api_version = read_api_version(repo_root, target) if target else None
+
+    version_entry = {"version": args.version}
+    if api_version:
+        version_entry["api"] = api_version
+    version_entry["changelog"] = args.changelog
+    version_entry["timestamp"] = int(time.time())
+    version_entry["files"] = files
 
     index = load_existing(args.index_path)
     index = upsert_version(
