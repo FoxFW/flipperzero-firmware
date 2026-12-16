@@ -9,5 +9,6 @@ App(
         "clock_settings",
         "input_settings",
         "about",
+        "updater_app",  # relocated from applications/community (ex-system) on 2026-12-13
     ],
 )

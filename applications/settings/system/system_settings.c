@@ -214,6 +214,19 @@ static void filename_scheme_changed(VariableItem* item) {
     }
 }
 
+const char* const ignore_api_text[] = {
+    "Off",
+    "On",
+};
+
+static void ignore_api_changed(VariableItem* item) {
+    uint8_t index = variable_item_get_current_value_index(item);
+    variable_item_set_current_value_text(item, ignore_api_text[index]);
+    Loader* loader = furi_record_open(RECORD_LOADER);
+    loader_set_ignore_api_mismatch(loader, index == 1);
+    furi_record_close(RECORD_LOADER);
+}
+
 #define DEVICE_NAME_ITEM_INDEX 11
 
 static bool system_settings_device_name_validator(
@@ -396,6 +409,20 @@ SystemSettings* system_settings_alloc(void) {
     item = variable_item_list_add(app->var_item_list, "Device Name", 0, NULL, app);
     variable_item_set_current_value_text(
         item, app->device_name[0] != '\0' ? app->device_name : "<default>");
+
+    {
+        Loader* loader = furi_record_open(RECORD_LOADER);
+        item = variable_item_list_add(
+            app->var_item_list,
+            "Ignore API Check",
+            COUNT_OF(ignore_api_text),
+            ignore_api_changed,
+            app);
+        value_index = loader_get_ignore_api_mismatch(loader) ? 1 : 0;
+        variable_item_set_current_value_index(item, value_index);
+        variable_item_set_current_value_text(item, ignore_api_text[value_index]);
+        furi_record_close(RECORD_LOADER);
+    }
 
     variable_item_list_set_enter_callback(
         app->var_item_list, system_settings_enter_callback, app);

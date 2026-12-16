@@ -3,7 +3,7 @@
 #define TAG "SubGhzSceneUnknownRaw"
 
 #define SUBGHZ_UNKNOWN_RAW_TMP_PATH \
-    SUBGHZ_APP_FOLDER "/.tmp_unknown_raw" SUBGHZ_APP_FILENAME_EXTENSION
+    "/ext/apps_data/subghz/.tmp_unknown_raw" SUBGHZ_APP_FILENAME_EXTENSION
 
 typedef enum {
     SubGhzUnknownRawEmulate,

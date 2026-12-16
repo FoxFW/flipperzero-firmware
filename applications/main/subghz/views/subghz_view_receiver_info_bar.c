@@ -105,43 +105,63 @@ static void subghz_receiver_info_bar_draw_cb(Canvas* canvas, void* _model) {
 
     if(m->count == 0) return;
 
-    uint16_t bw[SUBGHZ_RIB_MAX_BTN];
-    uint16_t total = 0;
-    for(uint8_t i = 0; i < m->count; i++) {
-        uint16_t tw = canvas_string_width(canvas, m->label[i]);
-        uint16_t w = tw + RIB_BTN_PAD_X * 2 + (m->icon[i] ? (RIB_ICON_W + RIB_ICON_GAP) : 0);
-        bw[i] = w;
-        total += w;
-    }
-    total += RIB_BTN_GAP * (m->count - 1);
-
-    int32_t x = (128 - (int32_t)total) / 2;
-    if(x < RIB_BTN_MARGIN) x = RIB_BTN_MARGIN;
     int32_t y = 64 - RIB_BTN_MARGIN - RIB_BTN_H;
 
-    for(uint8_t i = 0; i < m->count; i++) {
-        bool sel = (i == m->cursor);
-        canvas_set_color(canvas, ColorBlack);
-        if(sel) {
-            canvas_draw_rbox(canvas, x, y, bw[i], RIB_BTN_H, RIB_BTN_R);
-        } else {
-            canvas_draw_rframe(canvas, x, y, bw[i], RIB_BTN_H, RIB_BTN_R);
+    if(m->count >= 3) {
+        uint8_t cur = (m->cursor < m->count) ? m->cursor : 0;
+        canvas_set_font(canvas, FontSecondary);
+        uint16_t lw = 0;
+        for(uint8_t i = 0; i < m->count; i++) {
+            uint16_t w = canvas_string_width(canvas, m->label[i]);
+            if(w > lw) lw = w;
         }
-
-        uint16_t tw = canvas_string_width(canvas, m->label[i]);
-        uint16_t content_w = tw + (m->icon[i] ? (RIB_ICON_W + RIB_ICON_GAP) : 0);
-        int32_t cx = x + ((int32_t)bw[i] - (int32_t)content_w) / 2;
-        int32_t cy = y + RIB_BTN_H / 2;
-
-        canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
-        if(m->icon[i]) {
-            canvas_draw_icon(canvas, cx, y + (RIB_BTN_H - RIB_ICON_H) / 2, &I_ButtonRightSmall_3x5);
-            cx += RIB_ICON_W + RIB_ICON_GAP;
-        }
-        canvas_draw_str_aligned(canvas, cx, cy, AlignLeft, AlignCenter, m->label[i]);
+        int32_t box_w = (int32_t)lw + RIB_BTN_PAD_X * 2 + 4;
+        int32_t x = (128 - box_w) / 2;
         canvas_set_color(canvas, ColorBlack);
-
-        x += (int32_t)bw[i] + RIB_BTN_GAP;
+        canvas_draw_rbox(canvas, x, y, box_w, RIB_BTN_H, RIB_BTN_R);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_str_aligned(
+            canvas, x + box_w / 2, y + RIB_BTN_H / 2, AlignCenter, AlignCenter, m->label[cur]);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str_aligned(canvas, x - 2, y + RIB_BTN_H / 2, AlignRight, AlignCenter, "<");
+        canvas_draw_str_aligned(
+            canvas, x + box_w + 2, y + RIB_BTN_H / 2, AlignLeft, AlignCenter, ">");
+    } else {
+        canvas_set_font(canvas, FontSecondary);
+        uint16_t bw[SUBGHZ_RIB_MAX_BTN];
+        uint16_t total = 0;
+        for(uint8_t i = 0; i < m->count; i++) {
+            uint16_t tw = canvas_string_width(canvas, m->label[i]);
+            uint16_t w = tw + RIB_BTN_PAD_X * 2 + (m->icon[i] ? (RIB_ICON_W + RIB_ICON_GAP) : 0);
+            bw[i] = w;
+            total += w;
+        }
+        if(m->count > 1) total += RIB_BTN_GAP * (m->count - 1);
+        int32_t x = (128 - (int32_t)total) / 2;
+        if(x < RIB_BTN_MARGIN) x = RIB_BTN_MARGIN;
+        for(uint8_t i = 0; i < m->count; i++) {
+            bool sel = (i == m->cursor);
+            canvas_set_color(canvas, ColorBlack);
+            if(sel) {
+                canvas_draw_rbox(canvas, x, y, bw[i], RIB_BTN_H, RIB_BTN_R);
+            } else {
+                canvas_draw_rframe(canvas, x, y, bw[i], RIB_BTN_H, RIB_BTN_R);
+            }
+            uint16_t tw = canvas_string_width(canvas, m->label[i]);
+            uint16_t content_w = tw + (m->icon[i] ? (RIB_ICON_W + RIB_ICON_GAP) : 0);
+            int32_t cx = x + ((int32_t)bw[i] - (int32_t)content_w) / 2;
+            int32_t cy = y + RIB_BTN_H / 2;
+            canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
+            if(m->icon[i]) {
+                canvas_draw_icon(
+                    canvas, cx, y + (RIB_BTN_H - RIB_ICON_H) / 2, &I_ButtonRightSmall_3x5);
+                cx += RIB_ICON_W + RIB_ICON_GAP;
+            }
+            canvas_draw_str_aligned(canvas, cx, cy, AlignLeft, AlignCenter, m->label[i]);
+            canvas_set_color(canvas, ColorBlack);
+            x += (int32_t)bw[i] + RIB_BTN_GAP;
+        }
     }
 }
 

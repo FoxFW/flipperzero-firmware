@@ -120,7 +120,6 @@ FIRMWARE_APPS = {
         "basic_services",
         # Apps
         "main_apps",
-        "system_apps",
         # Settings
         "settings_apps",
         # Fox custom apps promoted into the main menu (e.g. FoxHub)

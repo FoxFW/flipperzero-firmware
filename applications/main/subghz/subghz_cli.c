@@ -14,6 +14,10 @@
 #include <lib/subghz/protocols/protocol_items.h>
 #include <lib/subghz/devices/cc1101_int/cc1101_int_interconnect.h>
 #include <lib/subghz/devices/devices.h>
+#include <lib/subghz/subghz_setting.h>
+#include <gui/gui.h>
+#include <gui/view_port.h>
+#include <input/input.h>
 #include <lib/subghz/devices/cc1101_configs.h>
 
 #include <lib/toolbox/args.h>
@@ -71,9 +75,12 @@ static SubGhzEnvironment* subghz_cli_environment_init(void) {
     return environment;
 }
 
+static const SubGhzDevice* subghz_cli_command_get_device(uint32_t* device_ind);
+
 void subghz_cli_command_tx_carrier(PipeSide* pipe, FuriString* args, void* context) {
     UNUSED(context);
     uint32_t frequency = 433920000;
+    uint32_t device_ind = 1;
 
     if(furi_string_size(args)) {
         if(strint_to_uint32(furi_string_get_cstr(args), NULL, &frequency, 10) !=
@@ -81,25 +88,33 @@ void subghz_cli_command_tx_carrier(PipeSide* pipe, FuriString* args, void* conte
             cli_print_usage("subghz tx_carrier", "<Frequency: in Hz>", furi_string_get_cstr(args));
             return;
         }
-        if(!furi_hal_subghz_is_frequency_valid(frequency)) {
-            printf(
-                "Frequency must be in " SUBGHZ_FREQUENCY_RANGE_STR " range, not %lu\r\n",
-                frequency);
-            return;
-        }
     }
 
-    furi_hal_subghz_reset();
-    furi_hal_subghz_load_custom_preset(subghz_device_cc1101_preset_ook_650khz_async_regs);
-    frequency = furi_hal_subghz_set_frequency_and_path(frequency);
+    subghz_devices_init();
+    const SubGhzDevice* device = subghz_cli_command_get_device(&device_ind);
+    if(!subghz_devices_is_frequency_valid(device, frequency)) {
+        printf(
+            "Frequency must be in " SUBGHZ_FREQUENCY_RANGE_STR " range, not %lu\r\n", frequency);
+        subghz_devices_deinit();
+        subghz_cli_radio_device_power_off();
+        return;
+    }
 
-    furi_hal_gpio_init(&gpio_cc1101_g0, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
-    furi_hal_gpio_write(&gpio_cc1101_g0, true);
+    subghz_devices_begin(device);
+    subghz_devices_reset(device);
+    subghz_devices_load_preset(device, FuriHalSubGhzPresetOok650Async, NULL);
+    frequency = subghz_devices_set_frequency(device, frequency);
+
+    const GpioPin* data_gpio = subghz_devices_get_data_gpio(device);
+    if(data_gpio) {
+        furi_hal_gpio_init(data_gpio, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
+        furi_hal_gpio_write(data_gpio, true);
+    }
 
     furi_hal_power_suppress_charge_enter();
 
-    if(furi_hal_subghz_tx()) {
-        printf("Transmitting at frequency %lu Hz\r\n", frequency);
+    if(subghz_devices_set_tx(device)) {
+        printf("Transmitting at frequency %lu Hz (device %lu)\r\n", frequency, device_ind);
         printf("Press CTRL+C to stop\r\n");
         while(!cli_is_pipe_broken_or_is_etx_next_char(pipe)) {
             furi_delay_ms(250);
@@ -108,15 +123,18 @@ void subghz_cli_command_tx_carrier(PipeSide* pipe, FuriString* args, void* conte
         printf("This frequency can only be used for RX in your settings\r\n");
     }
 
-    furi_hal_subghz_set_path(FuriHalSubGhzPathIsolate);
-    furi_hal_subghz_sleep();
-
     furi_hal_power_suppress_charge_exit();
+
+    subghz_devices_sleep(device);
+    subghz_devices_end(device);
+    subghz_devices_deinit();
+    subghz_cli_radio_device_power_off();
 }
 
 void subghz_cli_command_rx_carrier(PipeSide* pipe, FuriString* args, void* context) {
     UNUSED(context);
     uint32_t frequency = 433920000;
+    uint32_t device_ind = 1;
 
     if(furi_string_size(args)) {
         if(strint_to_uint32(furi_string_get_cstr(args), NULL, &frequency, 10) !=
@@ -124,34 +142,41 @@ void subghz_cli_command_rx_carrier(PipeSide* pipe, FuriString* args, void* conte
             cli_print_usage("subghz rx_carrier", "<Frequency: in Hz>", furi_string_get_cstr(args));
             return;
         }
-        if(!furi_hal_subghz_is_frequency_valid(frequency)) {
-            printf(
-                "Frequency must be in " SUBGHZ_FREQUENCY_RANGE_STR " range, not %lu\r\n",
-                frequency);
-            return;
-        }
     }
 
-    furi_hal_subghz_reset();
-    furi_hal_subghz_load_custom_preset(subghz_device_cc1101_preset_ook_650khz_async_regs);
-    frequency = furi_hal_subghz_set_frequency_and_path(frequency);
-    printf("Receiving at frequency %lu Hz\r\n", frequency);
+    subghz_devices_init();
+    const SubGhzDevice* device = subghz_cli_command_get_device(&device_ind);
+    if(!subghz_devices_is_frequency_valid(device, frequency)) {
+        printf(
+            "Frequency must be in " SUBGHZ_FREQUENCY_RANGE_STR " range, not %lu\r\n", frequency);
+        subghz_devices_deinit();
+        subghz_cli_radio_device_power_off();
+        return;
+    }
+
+    subghz_devices_begin(device);
+    subghz_devices_reset(device);
+    subghz_devices_load_preset(device, FuriHalSubGhzPresetOok650Async, NULL);
+    frequency = subghz_devices_set_frequency(device, frequency);
+    printf("Receiving at frequency %lu Hz (device %lu)\r\n", frequency, device_ind);
     printf("Press CTRL+C to stop\r\n");
 
     furi_hal_power_suppress_charge_enter();
 
-    furi_hal_subghz_rx();
+    subghz_devices_set_rx(device);
 
     while(!cli_is_pipe_broken_or_is_etx_next_char(pipe)) {
         furi_delay_ms(250);
-        printf("RSSI: %03.1fdbm\r", (double)furi_hal_subghz_get_rssi());
+        printf("RSSI: %03.1fdbm\r", (double)subghz_devices_get_rssi(device));
         fflush(stdout);
     }
 
     furi_hal_power_suppress_charge_exit();
 
-    furi_hal_subghz_set_path(FuriHalSubGhzPathIsolate);
-    furi_hal_subghz_sleep();
+    subghz_devices_sleep(device);
+    subghz_devices_end(device);
+    subghz_devices_deinit();
+    subghz_cli_radio_device_power_off();
 }
 
 static const SubGhzDevice* subghz_cli_command_get_device(uint32_t* device_ind) {
@@ -284,6 +309,12 @@ typedef struct {
     volatile bool overrun;
     FuriStreamBuffer* stream;
     size_t packet_count;
+    bool foxden;
+    uint32_t frequency;
+    const char* preset_name;
+    const uint8_t* preset_data;
+    size_t preset_data_size;
+    volatile bool back_pressed;
 } SubGhzCliCommandRx;
 
 static void subghz_cli_command_rx_capture_callback(bool level, uint32_t duration, void* context) {
@@ -299,6 +330,23 @@ static void subghz_cli_command_rx_capture_callback(bool level, uint32_t duration
     if(sizeof(LevelDuration) != ret) instance->overrun = true;
 }
 
+static void fox_rx_input_callback(InputEvent* event, void* context) {
+    SubGhzCliCommandRx* instance = context;
+    if(event->key == InputKeyBack && event->type == InputTypeShort) {
+        instance->back_pressed = true;
+    }
+}
+
+static void fox_rx_draw_callback(Canvas* canvas, void* ctx) {
+    UNUSED(ctx);
+    canvas_clear(canvas);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str_aligned(canvas, 64, 18, AlignCenter, AlignCenter, "FoxDen");
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str_aligned(canvas, 64, 34, AlignCenter, AlignCenter, "Sub-GHz Read");
+    canvas_draw_str_aligned(canvas, 64, 50, AlignCenter, AlignCenter, "RX in progress...");
+}
+
 static void subghz_cli_command_rx_callback(
     SubGhzReceiver* receiver,
     SubGhzProtocolDecoderBase* decoder_base,
@@ -306,17 +354,61 @@ static void subghz_cli_command_rx_callback(
     SubGhzCliCommandRx* instance = context;
     instance->packet_count++;
 
-    FuriString* text = furi_string_alloc();
-    subghz_protocol_decoder_base_get_string(decoder_base, text);
-    subghz_receiver_reset(receiver);
-    printf("%s", furi_string_get_cstr(text));
-    furi_string_free(text);
+    if(instance->foxden) {
+        FlipperFormat* fox_ff = flipper_format_string_alloc();
+        FuriString* fox_preset_name = furi_string_alloc_printf("%s", instance->preset_name);
+        SubGhzRadioPreset fox_preset = {
+            .name = fox_preset_name,
+            .frequency = instance->frequency,
+            .data = (uint8_t*)instance->preset_data,
+            .data_size = instance->preset_data_size,
+        };
+        if(subghz_protocol_decoder_base_serialize(decoder_base, fox_ff, &fox_preset) ==
+           SubGhzProtocolStatusOk) {
+            Stream* fox_stream = flipper_format_get_raw_stream(fox_ff);
+            size_t fox_size = stream_size(fox_stream);
+            stream_rewind(fox_stream);
+            printf("<FOXRX cnt=%zu>\r\n", instance->packet_count);
+            uint8_t fox_buf[64];
+            while(fox_size) {
+                size_t fox_want = fox_size < sizeof(fox_buf) ? fox_size : sizeof(fox_buf);
+                size_t fox_got = stream_read(fox_stream, fox_buf, fox_want);
+                if(!fox_got) break;
+                printf("%.*s", (int)fox_got, (const char*)fox_buf);
+                fox_size -= fox_got;
+            }
+            printf("</FOXRX>\r\n");
+        } else {
+            FuriString* fox_text = furi_string_alloc();
+            subghz_protocol_decoder_base_get_string(decoder_base, fox_text);
+            printf(
+                "<FOXRX cnt=%zu nosave=1>\r\n%s</FOXRX>\r\n",
+                instance->packet_count,
+                furi_string_get_cstr(fox_text));
+            furi_string_free(fox_text);
+        }
+        fflush(stdout);
+        furi_string_free(fox_preset_name);
+        flipper_format_free(fox_ff);
+        subghz_receiver_reset(receiver);
+    } else {
+        FuriString* text = furi_string_alloc();
+        subghz_protocol_decoder_base_get_string(decoder_base, text);
+        subghz_receiver_reset(receiver);
+        printf("%s", furi_string_get_cstr(text));
+        furi_string_free(text);
+    }
 }
 
-void subghz_cli_command_rx(PipeSide* pipe, FuriString* args, void* context) {
+static void subghz_cli_command_rx_impl(
+    PipeSide* pipe,
+    FuriString* args,
+    void* context,
+    bool foxden) {
     UNUSED(context);
     uint32_t frequency = 433920000;
     uint32_t device_ind = 0;
+    const char* preset_arg = "";
 
     if(furi_string_size(args)) {
         char* args_cstr = (char*)furi_string_get_cstr(args);
@@ -330,6 +422,8 @@ void subghz_cli_command_rx(PipeSide* pipe, FuriString* args, void* context) {
                 furi_string_get_cstr(args));
             return;
         }
+        while(*args_cstr == ' ') args_cstr++;
+        preset_arg = args_cstr;
     }
     subghz_devices_init();
     const SubGhzDevice* device = subghz_cli_command_get_device(&device_ind);
@@ -339,6 +433,27 @@ void subghz_cli_command_rx(PipeSide* pipe, FuriString* args, void* context) {
         subghz_devices_deinit();
         subghz_cli_radio_device_power_off();
         return;
+    }
+
+    SubGhzSetting* fox_setting = NULL;
+    const uint8_t* fox_preset_data = NULL;
+    size_t fox_preset_data_size = 0;
+    const char* fox_preset_name = "AM650";
+    bool fox_is_builtin = false;
+    if(!strcmp(preset_arg, "AM270")) { fox_preset_name = "AM270"; fox_is_builtin = true; }
+    else if(!strcmp(preset_arg, "AM650")) { fox_preset_name = "AM650"; fox_is_builtin = true; }
+    else if(!strcmp(preset_arg, "FM238")) { fox_preset_name = "FM238"; fox_is_builtin = true; }
+    else if(!strcmp(preset_arg, "FM476")) { fox_preset_name = "FM476"; fox_is_builtin = true; }
+    else if(!strcmp(preset_arg, "FM12K")) { fox_preset_name = "FM12K"; fox_is_builtin = true; }
+    if(!fox_is_builtin && preset_arg[0] != '\0') {
+        fox_setting = subghz_setting_alloc();
+        subghz_setting_load(fox_setting, EXT_PATH("subghz/assets/setting_user"));
+        int fox_idx = subghz_setting_get_inx_preset_by_name(fox_setting, preset_arg);
+        if(fox_idx >= 0) {
+            fox_preset_name = subghz_setting_get_preset_name(fox_setting, fox_idx);
+            fox_preset_data = subghz_setting_get_preset_data(fox_setting, fox_idx);
+            fox_preset_data_size = subghz_setting_get_preset_data_size(fox_setting, fox_idx);
+        }
     }
 
     SubGhzCliCommandRx* instance = malloc(sizeof(SubGhzCliCommandRx));
@@ -353,10 +468,45 @@ void subghz_cli_command_rx(PipeSide* pipe, FuriString* args, void* context) {
 
     subghz_devices_begin(device);
     subghz_devices_reset(device);
-    subghz_devices_load_preset(device, FuriHalSubGhzPresetOok650Async, NULL);
+    FuriHalSubGhzPreset fox_enum = FuriHalSubGhzPresetCustom;
+    if(!strcmp(fox_preset_name, "AM270")) fox_enum = FuriHalSubGhzPresetOok270Async;
+    else if(!strcmp(fox_preset_name, "AM650")) fox_enum = FuriHalSubGhzPresetOok650Async;
+    else if(!strcmp(fox_preset_name, "FM238")) fox_enum = FuriHalSubGhzPreset2FSKDev238Async;
+    else if(!strcmp(fox_preset_name, "FM476")) fox_enum = FuriHalSubGhzPreset2FSKDev476Async;
+    else if(!strcmp(fox_preset_name, "FM12K")) fox_enum = FuriHalSubGhzPreset2FSKDev12KAsync;
+    if(fox_enum != FuriHalSubGhzPresetCustom) {
+        subghz_devices_load_preset(device, fox_enum, NULL);
+    } else if(fox_preset_data) {
+        subghz_devices_load_preset(device, FuriHalSubGhzPresetCustom, (uint8_t*)fox_preset_data);
+    } else {
+        subghz_devices_load_preset(device, FuriHalSubGhzPresetOok650Async, NULL);
+    }
     frequency = subghz_devices_set_frequency(device, frequency);
 
     furi_hal_power_suppress_charge_enter();
+
+    instance->overrun = false;
+    instance->packet_count = 0;
+    instance->foxden = foxden;
+    instance->frequency = frequency;
+    instance->preset_name = fox_preset_name;
+    instance->preset_data = fox_preset_data;
+    instance->preset_data_size = fox_preset_data_size;
+    instance->back_pressed = false;
+
+    NotificationApp* fox_notif = NULL;
+    Gui* fox_gui = NULL;
+    ViewPort* fox_vp = NULL;
+    if(foxden) {
+        fox_notif = furi_record_open(RECORD_NOTIFICATION);
+        notification_message(fox_notif, &sequence_blink_stop);
+        notification_message(fox_notif, &sequence_blink_start_cyan);
+        fox_gui = furi_record_open(RECORD_GUI);
+        fox_vp = view_port_alloc();
+        view_port_draw_callback_set(fox_vp, fox_rx_draw_callback, NULL);
+        view_port_input_callback_set(fox_vp, fox_rx_input_callback, instance);
+        gui_add_view_port(fox_gui, fox_vp, GuiLayerFullscreen);
+    }
 
     subghz_devices_start_async_rx(device, subghz_cli_command_rx_capture_callback, instance);
 
@@ -365,7 +515,7 @@ void subghz_cli_command_rx(PipeSide* pipe, FuriString* args, void* context) {
         frequency,
         device_ind);
     LevelDuration level_duration;
-    while(!cli_is_pipe_broken_or_is_etx_next_char(pipe)) {
+    while(!cli_is_pipe_broken_or_is_etx_next_char(pipe) && !instance->back_pressed) {
         int ret = furi_stream_buffer_receive(
             instance->stream, &level_duration, sizeof(LevelDuration), 10);
         if(ret == sizeof(LevelDuration)) {
@@ -381,6 +531,16 @@ void subghz_cli_command_rx(PipeSide* pipe, FuriString* args, void* context) {
     }
 
     subghz_devices_stop_async_rx(device);
+
+    if(foxden) {
+        gui_remove_view_port(fox_gui, fox_vp);
+        view_port_free(fox_vp);
+        furi_record_close(RECORD_GUI);
+        notification_message(fox_notif, &sequence_blink_stop);
+        furi_record_close(RECORD_NOTIFICATION);
+        printf("<FOXEND>\r\n");
+    }
+
     subghz_devices_sleep(device);
     subghz_devices_end(device);
     subghz_devices_deinit();
@@ -394,43 +554,137 @@ void subghz_cli_command_rx(PipeSide* pipe, FuriString* args, void* context) {
     subghz_environment_free(environment);
     furi_stream_buffer_free(instance->stream);
     free(instance);
+
+    if(fox_setting) subghz_setting_free(fox_setting);
 }
 
-void subghz_cli_command_rx_raw(PipeSide* pipe, FuriString* args, void* context) {
+void subghz_cli_command_rx(PipeSide* pipe, FuriString* args, void* context) {
+    subghz_cli_command_rx_impl(pipe, args, context, false);
+}
+
+void subghz_cli_command_rx_foxden(PipeSide* pipe, FuriString* args, void* context) {
+    subghz_cli_command_rx_impl(pipe, args, context, true);
+}
+
+void subghz_cli_command_presets(PipeSide* pipe, FuriString* args, void* context) {
+    UNUSED(pipe);
+    UNUSED(args);
+    UNUSED(context);
+    SubGhzSetting* setting = subghz_setting_alloc();
+    subghz_setting_load(setting, EXT_PATH("subghz/assets/setting_user"));
+    size_t count = subghz_setting_get_preset_count(setting);
+    for(size_t i = 0; i < count; i++) {
+        printf("<FOXPRESET %s>\r\n", subghz_setting_get_preset_name(setting, i));
+    }
+    subghz_setting_free(setting);
+}
+
+static void subghz_cli_command_rx_raw_impl(
+    PipeSide* pipe,
+    FuriString* args,
+    void* context,
+    bool foxden) {
     UNUSED(context);
     uint32_t frequency = 433920000;
+    uint32_t device_ind = 1;
+    const char* fox_preset_arg = "";
 
     if(furi_string_size(args)) {
-        if(strint_to_uint32(furi_string_get_cstr(args), NULL, &frequency, 10) !=
-           StrintParseNoError) {
-            cli_print_usage("subghz rx", "<Frequency: in Hz>", furi_string_get_cstr(args));
+        char* fox_args = (char*)furi_string_get_cstr(args);
+        if(strint_to_uint32(fox_args, &fox_args, &frequency, 10) != StrintParseNoError) {
+            cli_print_usage(
+                "subghz rx",
+                "<Frequency: in Hz> [AM650|AM270|FM238|FM476|FM12K]",
+                furi_string_get_cstr(args));
             return;
         }
-        if(!furi_hal_subghz_is_frequency_valid(frequency)) {
-            printf(
-                "Frequency must be in " SUBGHZ_FREQUENCY_RANGE_STR " range, not %lu\r\n",
-                frequency);
-            return;
+        while(*fox_args == ' ') fox_args++;
+        fox_preset_arg = fox_args;
+    }
+
+    subghz_devices_init();
+    const SubGhzDevice* device = subghz_cli_command_get_device(&device_ind);
+    if(!subghz_devices_is_frequency_valid(device, frequency)) {
+        printf(
+            "Frequency must be in " SUBGHZ_FREQUENCY_RANGE_STR " range, not %lu\r\n", frequency);
+        subghz_devices_deinit();
+        subghz_cli_radio_device_power_off();
+        return;
+    }
+
+    const uint8_t* fox_preset_regs = subghz_device_cc1101_preset_ook_650khz_async_regs;
+    const char* fox_preset_name = "AM650";
+    SubGhzSetting* fox_setting = NULL;
+    if(foxden && fox_preset_arg[0] != '\0') {
+        bool fox_is_builtin = true;
+        if(!strcmp(fox_preset_arg, "AM650")) {
+            fox_preset_regs = subghz_device_cc1101_preset_ook_650khz_async_regs;
+            fox_preset_name = "AM650";
+        } else if(!strcmp(fox_preset_arg, "AM270")) {
+            fox_preset_regs = subghz_device_cc1101_preset_ook_270khz_async_regs;
+            fox_preset_name = "AM270";
+        } else if(!strcmp(fox_preset_arg, "FM238")) {
+            fox_preset_regs = subghz_device_cc1101_preset_2fsk_dev2_38khz_async_regs;
+            fox_preset_name = "FM238";
+        } else if(!strcmp(fox_preset_arg, "FM476")) {
+            fox_preset_regs = subghz_device_cc1101_preset_2fsk_dev47_6khz_async_regs;
+            fox_preset_name = "FM476";
+        } else if(!strcmp(fox_preset_arg, "FM12K")) {
+            fox_preset_regs = subghz_device_cc1101_preset_2fsk_dev12khz_async_regs;
+            fox_preset_name = "FM12K";
+        } else {
+            fox_is_builtin = false;
+        }
+        if(!fox_is_builtin) {
+            fox_setting = subghz_setting_alloc();
+            subghz_setting_load(fox_setting, EXT_PATH("subghz/assets/setting_user"));
+            int fox_idx = subghz_setting_get_inx_preset_by_name(fox_setting, fox_preset_arg);
+            if(fox_idx >= 0) {
+                fox_preset_name = subghz_setting_get_preset_name(fox_setting, fox_idx);
+                fox_preset_regs = subghz_setting_get_preset_data(fox_setting, fox_idx);
+            }
         }
     }
 
     SubGhzCliCommandRx* instance = malloc(sizeof(SubGhzCliCommandRx));
     instance->stream =
         furi_stream_buffer_alloc(sizeof(LevelDuration) * 1024, sizeof(LevelDuration));
+    instance->overrun = false;
+    instance->packet_count = 0;
+    instance->foxden = foxden;
+    instance->frequency = frequency;
+    instance->preset_name = fox_preset_name;
+    instance->preset_data = NULL;
+    instance->preset_data_size = 0;
+    instance->back_pressed = false;
 
-    furi_hal_subghz_reset();
-    furi_hal_subghz_load_custom_preset(subghz_device_cc1101_preset_ook_650khz_async_regs);
-    frequency = furi_hal_subghz_set_frequency_and_path(frequency);
-    furi_hal_gpio_init(&gpio_cc1101_g0, GpioModeInput, GpioPullNo, GpioSpeedLow);
+    subghz_devices_begin(device);
+    subghz_devices_reset(device);
+    subghz_devices_load_preset(device, FuriHalSubGhzPresetCustom, (uint8_t*)fox_preset_regs);
+    frequency = subghz_devices_set_frequency(device, frequency);
 
     furi_hal_power_suppress_charge_enter();
 
-    furi_hal_subghz_start_async_rx(subghz_cli_command_rx_capture_callback, instance);
+    NotificationApp* fox_notif = NULL;
+    Gui* fox_gui = NULL;
+    ViewPort* fox_vp = NULL;
+    if(foxden) {
+        fox_notif = furi_record_open(RECORD_NOTIFICATION);
+        notification_message(fox_notif, &sequence_blink_stop);
+        notification_message(fox_notif, &sequence_blink_start_cyan);
+        fox_gui = furi_record_open(RECORD_GUI);
+        fox_vp = view_port_alloc();
+        view_port_draw_callback_set(fox_vp, fox_rx_draw_callback, NULL);
+        view_port_input_callback_set(fox_vp, fox_rx_input_callback, instance);
+        gui_add_view_port(fox_gui, fox_vp, GuiLayerFullscreen);
+    }
+
+    subghz_devices_start_async_rx(device, subghz_cli_command_rx_capture_callback, instance);
 
     printf("Listening at %lu. Press CTRL+C to stop\r\n", frequency);
     LevelDuration level_duration;
     size_t counter = 0;
-    while(!cli_is_pipe_broken_or_is_etx_next_char(pipe)) {
+    while(!cli_is_pipe_broken_or_is_etx_next_char(pipe) && !instance->back_pressed) {
         int ret = furi_stream_buffer_receive(
             instance->stream, &level_duration, sizeof(LevelDuration), 10);
         if(ret == 0) {
@@ -455,13 +709,34 @@ void subghz_cli_command_rx_raw(PipeSide* pipe, FuriString* args, void* context) 
         }
     }
 
-    furi_hal_subghz_stop_async_rx();
-    furi_hal_subghz_sleep();
+    subghz_devices_stop_async_rx(device);
+    subghz_devices_sleep(device);
+    subghz_devices_end(device);
+    subghz_devices_deinit();
+    subghz_cli_radio_device_power_off();
 
     furi_hal_power_suppress_charge_exit();
 
+    if(foxden) {
+        gui_remove_view_port(fox_gui, fox_vp);
+        view_port_free(fox_vp);
+        furi_record_close(RECORD_GUI);
+        notification_message(fox_notif, &sequence_blink_stop);
+        furi_record_close(RECORD_NOTIFICATION);
+        printf("<FOXEND>\r\n");
+    }
+
     furi_stream_buffer_free(instance->stream);
     free(instance);
+    if(fox_setting) subghz_setting_free(fox_setting);
+}
+
+void subghz_cli_command_rx_raw(PipeSide* pipe, FuriString* args, void* context) {
+    subghz_cli_command_rx_raw_impl(pipe, args, context, false);
+}
+
+void subghz_cli_command_rx_raw_foxden(PipeSide* pipe, FuriString* args, void* context) {
+    subghz_cli_command_rx_raw_impl(pipe, args, context, true);
 }
 
 void subghz_cli_command_decode_raw(PipeSide* pipe, FuriString* args, void* context) {
@@ -513,6 +788,15 @@ void subghz_cli_command_decode_raw(PipeSide* pipe, FuriString* args, void* conte
     if(check_file) {
 
         SubGhzCliCommandRx* instance = malloc(sizeof(SubGhzCliCommandRx));
+        instance->stream = NULL;
+        instance->overrun = false;
+        instance->packet_count = 0;
+        instance->foxden = false;
+        instance->frequency = 0;
+        instance->preset_name = "AM650";
+        instance->preset_data = NULL;
+        instance->preset_data_size = 0;
+        instance->back_pressed = false;
 
         SubGhzEnvironment* environment = subghz_cli_environment_init();
 
@@ -768,6 +1052,10 @@ void subghz_cli_command_tx_from_file(PipeSide* pipe, FuriString* args, void* con
     if(check_file) {
         furi_hal_power_suppress_charge_enter();
 
+        NotificationApp* notification = furi_record_open(RECORD_NOTIFICATION);
+        notification_message(notification, &sequence_blink_stop);
+        notification_message(notification, &sequence_blink_start_magenta);
+
         printf(
             "Listening at \033[0;33m%s\033[0m. Frequency=%lu, Protocol=%s\r\n\r\nPress CTRL+C to stop\r\n\r\n",
             furi_string_get_cstr(file_name),
@@ -807,6 +1095,9 @@ void subghz_cli_command_tx_from_file(PipeSide* pipe, FuriString* args, void* con
         furi_hal_power_suppress_charge_exit();
 
         subghz_transmitter_free(transmitter);
+
+        notification_message(notification, &sequence_blink_stop);
+        furi_record_close(RECORD_NOTIFICATION);
     }
     flipper_format_free(fff_data_raw);
     furi_string_free(file_name);
@@ -829,6 +1120,9 @@ static void subghz_cli_command_print_usage(void) {
     printf(
         "\ttx <3 byte Key: in hex> <frequency: in Hz> <te: us> <repeat: count> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Transmitting key\r\n");
     printf("\trx <frequency:in Hz> <device: 0 - CC1101_INT, 1 - CC1101_EXT>\t - Receive\r\n");
+    printf(
+        "\trx_foxden <frequency:in Hz> <device: 0 INT/1 EXT> [preset]\t - Receive (FoxDen framed, serialized .sub per decode)\r\n");
+    printf("\tpresets\t - List modulation presets (built-in + setting_user)\r\n");
     printf("\trx_raw <frequency:in Hz>\t - Receive RAW\r\n");
     printf("\tdecode_raw <file_name: path_RAW_file>\t - Testing\r\n");
     printf(
@@ -1141,8 +1435,23 @@ static void execute(PipeSide* pipe, FuriString* args, void* context) {
             break;
         }
 
+        if(furi_string_cmp_str(cmd, "rx_foxden") == 0) {
+            subghz_cli_command_rx_foxden(pipe, args, context);
+            break;
+        }
+
+        if(furi_string_cmp_str(cmd, "presets") == 0) {
+            subghz_cli_command_presets(pipe, args, context);
+            break;
+        }
+
         if(furi_string_cmp_str(cmd, "rx_raw") == 0) {
             subghz_cli_command_rx_raw(pipe, args, context);
+            break;
+        }
+
+        if(furi_string_cmp_str(cmd, "rx_raw_foxden") == 0) {
+            subghz_cli_command_rx_raw_foxden(pipe, args, context);
             break;
         }
 

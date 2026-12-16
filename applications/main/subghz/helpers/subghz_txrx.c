@@ -98,7 +98,7 @@ static void subghz_txrx_rx_pair_tee(void* context, bool level, uint32_t duration
     }
     if(instance->receiver) {
 
-        if(instance->dual_receiver &&
+        if((instance->dual_receiver || instance->single_rx_gate_enabled) &&
            !subghz_txrx_dual_gate_pass(instance->radio_device, &instance->dual_gate_main))
             return;
         if(instance->dual_mutex) furi_mutex_acquire(instance->dual_mutex, FuriWaitForever);
@@ -1463,6 +1463,16 @@ static void subghz_txrx_dual_ext_end(SubGhzTxRx* instance) {
         subghz_worker_stop(instance->dual_worker);
     }
     subghz_devices_idle(instance->dual_device);
+}
+
+void subghz_txrx_set_single_rx_gate(SubGhzTxRx* instance, bool enabled, int16_t manual_floor_db) {
+    furi_assert(instance);
+    instance->single_rx_gate_enabled = enabled;
+    if(enabled) {
+        instance->dual_gate_main = (SubGhzRssiGate){0};
+        instance->dual_gate_main.adaptive = true;
+        instance->dual_gate_main.manual_floor = manual_floor_db;
+    }
 }
 
 void subghz_txrx_dual_set_rssi(

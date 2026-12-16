@@ -216,5 +216,7 @@ void subghz_scene_receiver_notify(SubGhz* subghz);
 void subghz_scene_receiver_process_auto_save(SubGhz* subghz);
 
 #define SUBGHZ_KEELOQ_TOOL_FAP_PATH "/ext/apps/Sub-GHz/subghz_keeloq_tool.fap"
+#define SUBGHZ_ROLLBACK_FAP_PATH "/ext/apps/Sub-GHz/fox_subghz_rollback.fap"
+#define SUBGHZ_ROLLBACK_SEED_PATH "/ext/apps_data/subghz/.fox_rb_seed.sub"
 void subghz_scene_start_launch_and_exit(
     SubGhz* subghz, const char* fap_path, const char* args, bool show_blank);

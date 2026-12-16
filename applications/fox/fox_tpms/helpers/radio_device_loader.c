@@ -1,5 +1,7 @@
 #include "radio_device_loader.h"
 
+#include <furi.h>
+
 #include <applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h>
 #include <lib/subghz/devices/cc1101_int/cc1101_int_interconnect.h>
 
@@ -52,6 +54,10 @@ const SubGhzDevice* radio_device_loader_set(
         radio_device = subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME);
     }
 
+    FURI_LOG_I(
+        "RadioLoader",
+        "radio = %s",
+        radio_device_loader_is_external(radio_device) ? "EXTERNAL cc1101" : "internal");
     return radio_device;
 }
 

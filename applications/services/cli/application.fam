@@ -33,6 +33,22 @@ App(
 )
 
 App(
+    appid="cli_fox_esp32",
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="cli_fox_esp32_ep",
+    requires=["cli"],
+    sources=["commands/fox_esp32.c"],
+)
+
+App(
+    appid="cli_foxnfc",
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="cli_foxnfc_ep",
+    requires=["cli"],
+    sources=["commands/foxnfc.c"],
+)
+
+App(
     appid="cli_neofetch",
     apptype=FlipperAppType.PLUGIN,
     entry_point="cli_neofetch_ep",

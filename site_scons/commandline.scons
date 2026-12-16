@@ -211,7 +211,6 @@ vars.AddVariables(
                 "basic_services",
                 # Apps
                 "main_apps",
-                "system_apps",
                 # Settings
                 "settings_apps",
             ),
@@ -237,7 +236,7 @@ vars.AddVariables(
             ("applications/main", True),
             ("applications/fox", False),
             ("applications/settings", False),
-            ("applications/system", False),
+            ("applications/community", False),
             ("applications/drivers", False),
             ("applications_user", False),
         ],

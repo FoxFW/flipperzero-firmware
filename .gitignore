@@ -122,3 +122,6 @@ clean_build_output.tmp.log
 
 # build artifact, never commit
 firmware.zip
+
+# Local-only: decrypted view of keeloq_mfcodes for reference, never upload
+/applications/main/subghz/resources/subghz/assets/keystore_decrypted.txt

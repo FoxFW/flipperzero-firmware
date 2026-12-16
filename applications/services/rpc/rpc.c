@@ -442,6 +442,14 @@ void rpc_session_close(RpcSession* session) {
     furi_thread_flags_set(furi_thread_get_id(session->thread), RpcEvtDisconnect);
 }
 
+bool rpc_session_is_terminating(RpcSession* session) {
+    furi_check(session);
+    if(session->terminate) {
+        return true;
+    }
+    return (furi_thread_flags_get() & RpcEvtDisconnect) != 0;
+}
+
 void rpc_on_system_start(void* p) {
     UNUSED(p);
     Rpc* rpc = malloc(sizeof(Rpc));

@@ -10,6 +10,7 @@
 #include <notification/notification_messages.h>
 #include <lib/flipper_format/flipper_format.h>
 #include <lib/subghz/subghz_setting.h>
+#include "helpers/radio_device_loader.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -69,7 +70,6 @@ static bool ma_preset_enabled(uint8_t idx) {
 #define MA_HIST_BINS     14u
 #define MA_MAX_CAND      24u
 
-#define MODANA_FREQ_FILE EXT_PATH("subghz/.modana_freq")
 #define LAST_SETTINGS_PATH EXT_PATH("subghz/assets/last_subghz.settings")
 #define LAST_SETTINGS_TYPE    "Flipper SubGhz Last Setting File"
 #define LAST_SETTINGS_VERSION 3
@@ -137,6 +137,7 @@ typedef struct {
     bool       ok_result_selected;
     SubGhzSetting* setting;
     uint8_t    preset_count;
+    const SubGhzDevice* radio_device;
 } ModAnalApp;
 
 static uint32_t digits_to_hz(const uint8_t* d) {
@@ -380,7 +381,7 @@ static int32_t ma_scan_thread(void* ctx) {
 
         if(!scanning || ncand == 0 || freq == 0) {
             if(was_scanning) {
-                furi_hal_subghz_idle();
+                subghz_devices_idle(app->radio_device);
                 was_scanning = false;
             }
             furi_delay_ms(20);
@@ -402,14 +403,14 @@ static int32_t ma_scan_thread(void* ctx) {
             if(pdata == NULL) continue;
 
             memset((void*)&app->dwell, 0, sizeof(app->dwell));
-            furi_hal_subghz_idle();
-            furi_hal_subghz_load_custom_preset(pdata);
-            furi_hal_subghz_set_frequency_and_path(freq);
-            furi_hal_subghz_start_async_rx(ma_capture_cb, (void*)&app->dwell);
+            subghz_devices_idle(app->radio_device);
+            subghz_devices_load_preset(app->radio_device, FuriHalSubGhzPresetCustom, pdata);
+            subghz_devices_set_frequency(app->radio_device, freq);
+            subghz_devices_start_async_rx(app->radio_device, ma_capture_cb, (void*)&app->dwell);
             furi_delay_ms(DWELL_MS / 2);
-            float rssi = furi_hal_subghz_get_rssi();
+            float rssi = subghz_devices_get_rssi(app->radio_device);
             furi_delay_ms(DWELL_MS - DWELL_MS / 2);
-            furi_hal_subghz_stop_async_rx();
+            subghz_devices_stop_async_rx(app->radio_device);
 
             float s = ma_dwell_score((const MaDwellStat*)&app->dwell);
             if(rssi > sweep_max_rssi) sweep_max_rssi = rssi;
@@ -530,7 +531,7 @@ static int32_t ma_scan_thread(void* ctx) {
         }
     }
 
-    furi_hal_subghz_idle();
+    subghz_devices_idle(app->radio_device);
     return 0;
 }
 
@@ -741,6 +742,11 @@ static ModAnalApp* app_alloc(void) {
     load_freq(app);
     load_trigger(app);
 
+    subghz_devices_init();
+    app->radio_device = radio_device_loader_set(NULL, SubGhzRadioDeviceTypeExternalCC1101);
+    subghz_devices_reset(app->radio_device);
+    subghz_devices_idle(app->radio_device);
+
     app->notifications = furi_record_open(RECORD_NOTIFICATION);
     app->gui         = furi_record_open(RECORD_GUI);
     app->view_port   = view_port_alloc();
@@ -823,9 +829,6 @@ int32_t subghz_modulation_analyzer_app(void* p) {
         strncpy(return_marker, arg, sizeof(return_marker) - 1);
     }
 
-    furi_hal_subghz_reset();
-    furi_hal_subghz_idle();
-
     ModAnalApp* app = app_alloc();
 
     InputEvent event;
@@ -836,7 +839,7 @@ int32_t subghz_modulation_analyzer_app(void* p) {
                     app->exit_requested = true;
                 } else if(event.key == InputKeyOk && event.type == InputTypeShort) {
                     uint32_t candidate = digits_to_hz(app->freq_digits);
-                    if(furi_hal_subghz_is_frequency_valid(candidate)) {
+                    if(subghz_devices_is_frequency_valid(app->radio_device, candidate)) {
                         save_freq(app);
                         start_scanning(app);
                     }
@@ -908,7 +911,7 @@ int32_t subghz_modulation_analyzer_app(void* p) {
                             launched_from_garage_menu ? "gmenu:readraw" : "readraw";
                         Storage* s = furi_record_open(RECORD_STORAGE);
                         File* f = storage_file_alloc(s);
-                        if(storage_file_open(f, "/ext/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+                        if(storage_file_open(f, "/ext/apps_data/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
                             storage_file_write(f, ok_marker, strlen(ok_marker));
                         }
                         storage_file_close(f);
@@ -925,8 +928,8 @@ int32_t subghz_modulation_analyzer_app(void* p) {
 
     app->scan_stop = true;
     furi_thread_join(app->scan_thread);
-    furi_hal_subghz_idle();
-    furi_hal_subghz_sleep();
+    subghz_devices_idle(app->radio_device);
+    subghz_devices_sleep(app->radio_device);
     save_trigger(app);
 
     if(return_marker[0]) {
@@ -940,7 +943,7 @@ int32_t subghz_modulation_analyzer_app(void* p) {
             }
             Storage* s = furi_record_open(RECORD_STORAGE);
             File* f = storage_file_alloc(s);
-            if(storage_file_open(f, "/ext/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+            if(storage_file_open(f, "/ext/apps_data/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
                 storage_file_write(f, marker_buf, strlen(marker_buf));
             }
             storage_file_close(f);
@@ -965,6 +968,8 @@ int32_t subghz_modulation_analyzer_app(void* p) {
     furi_record_close(RECORD_NOTIFICATION);
     furi_record_close(RECORD_GUI);
     subghz_setting_free(app->setting);
+    radio_device_loader_end(app->radio_device);
+    subghz_devices_deinit();
     furi_mutex_free(app->mutex);
     free(app);
     return 0;

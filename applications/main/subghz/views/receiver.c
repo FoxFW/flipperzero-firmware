@@ -59,6 +59,9 @@ typedef struct {
     bool bin_raw_enabled;
     SubGhzViewReceiverItemCallback item_callback;
     void* item_context;
+    SubGhzViewReceiverSavedCallback saved_callback;
+    SubGhzViewReceiverCanSaveAllCallback can_save_all_callback;
+    void* saved_context;
     int32_t flash_idx;
     uint32_t flash_until;
     uint16_t idx;
@@ -77,6 +80,7 @@ typedef struct {
     uint8_t rssi_history[SUBGHZ_RX_RSSI_HISTORY_SIZE];
     uint8_t rssi_history_index;
     bool wave_line;
+    bool show_wave;
 
     bool dual;
     bool dual_dashboard;
@@ -161,7 +165,7 @@ void subghz_view_receiver_set_dual(SubGhzViewReceiver* subghz_receiver, bool dua
             model->dual_hist_flash_until = 0;
             model->dual_new_count = 0;
             model->hist_btn_focus = false;
-            model->hist_btn_sel = 1;
+            model->hist_btn_sel = 2;
         },
         true);
 }
@@ -249,7 +253,7 @@ void subghz_view_receiver_set_dual_dashboard(SubGhzViewReceiver* subghz_receiver
             if(!dashboard) {
                 model->dual_new_count = 0;
                 model->hist_btn_focus = false;
-                model->hist_btn_sel = 1;
+                model->hist_btn_sel = 2;
             }
         },
         true);
@@ -379,6 +383,23 @@ void subghz_view_receiver_set_item_callback(
         {
             model->item_callback = callback;
             model->item_context = context;
+        },
+        false);
+}
+
+void subghz_view_receiver_set_saved_callback(
+    SubGhzViewReceiver* subghz_receiver,
+    SubGhzViewReceiverSavedCallback saved_callback,
+    SubGhzViewReceiverCanSaveAllCallback can_save_all_callback,
+    void* context) {
+    furi_assert(subghz_receiver);
+    with_view_model(
+        subghz_receiver->view,
+        SubGhzViewReceiverModel * model,
+        {
+            model->saved_callback = saved_callback;
+            model->can_save_all_callback = can_save_all_callback;
+            model->saved_context = context;
         },
         false);
 }
@@ -623,12 +644,43 @@ static void subghz_view_receiver_draw_arrow(
     }
 }
 
+static bool subghz_view_receiver_wave_screen(SubGhzViewReceiverModel* model) {
+    return model->mode == SubGhzViewReceiverModeLive && !model->dual &&
+           (model->history_item == 0 || model->show_wave);
+}
+
+static void subghz_view_receiver_draw_book_btn(Canvas* canvas, uint8_t x0, uint8_t y0) {
+    for(uint8_t i = 0; i <= 3; i++) {
+        canvas_draw_line(
+            canvas, (uint8_t)(x0 + 4 - i), (uint8_t)(y0 + i), (uint8_t)(x0 + 4 + i),
+            (uint8_t)(y0 + i));
+    }
+    canvas_draw_line(
+        canvas, (uint8_t)(x0 + 4), (uint8_t)(y0 + 5), (uint8_t)(x0 + 4), (uint8_t)(y0 + 10));
+    canvas_draw_line(
+        canvas, (uint8_t)(x0 + 0), (uint8_t)(y0 + 6), (uint8_t)(x0 + 0), (uint8_t)(y0 + 10));
+    canvas_draw_line(
+        canvas, (uint8_t)(x0 + 0), (uint8_t)(y0 + 10), (uint8_t)(x0 + 4), (uint8_t)(y0 + 10));
+    canvas_draw_line(
+        canvas, (uint8_t)(x0 + 0), (uint8_t)(y0 + 6), (uint8_t)(x0 + 4), (uint8_t)(y0 + 5));
+    canvas_draw_line(
+        canvas, (uint8_t)(x0 + 8), (uint8_t)(y0 + 6), (uint8_t)(x0 + 8), (uint8_t)(y0 + 10));
+    canvas_draw_line(
+        canvas, (uint8_t)(x0 + 8), (uint8_t)(y0 + 10), (uint8_t)(x0 + 4), (uint8_t)(y0 + 10));
+    canvas_draw_line(
+        canvas, (uint8_t)(x0 + 8), (uint8_t)(y0 + 6), (uint8_t)(x0 + 4), (uint8_t)(y0 + 5));
+}
+
 static void subghz_view_receiver_draw_read_header(Canvas* canvas, SubGhzViewReceiverModel* model) {
     const char* freq_str = furi_string_get_cstr(model->frequency_str);
+    const bool left_icon = model->show_wave && model->history_item > 0;
+    if(left_icon) subghz_view_receiver_draw_book_btn(canvas, 0, 0);
     canvas_set_font(canvas, FontBigNumbers);
     const uint8_t freq_w = canvas_string_width(canvas, freq_str);
     const uint8_t group_w = model->hopping_enabled ? freq_w : (uint8_t)(freq_w + 18);
-    uint8_t x = group_w < 108 ? (uint8_t)((108 - group_w) / 2) : 0;
+    const uint8_t left_pad = left_icon ? 11 : 0;
+    const uint8_t avail = (uint8_t)(108 - left_pad);
+    uint8_t x = group_w < avail ? (uint8_t)(left_pad + (avail - group_w) / 2) : left_pad;
     if(!model->hopping_enabled) {
         subghz_view_receiver_draw_arrow(canvas, x, SUBGHZ_READ_FREQ_CY, 5, 3, true);
         x += 9;
@@ -651,13 +703,33 @@ static void subghz_view_receiver_draw_read_header(Canvas* canvas, SubGhzViewRece
     canvas_draw_line(canvas, 0, 19, 127, 19);
 }
 
+static void subghz_view_receiver_draw_floppy(Canvas* canvas, int32_t x, int32_t y) {
+    canvas_draw_line(canvas, x, y, x + 5, y);
+    canvas_draw_line(canvas, x + 5, y, x + 6, y + 1);
+    canvas_draw_line(canvas, x + 6, y + 1, x + 6, y + 6);
+    canvas_draw_line(canvas, x, y + 6, x + 6, y + 6);
+    canvas_draw_line(canvas, x, y, x, y + 6);
+    canvas_draw_line(canvas, x + 2, y, x + 2, y + 2);
+    canvas_draw_line(canvas, x + 4, y, x + 4, y + 2);
+    canvas_draw_line(canvas, x + 2, y + 2, x + 4, y + 2);
+    canvas_draw_frame(canvas, x + 2, y + 4, 3, 3);
+}
+
+static void subghz_view_receiver_draw_rarrow(Canvas* canvas, int32_t x, int32_t y) {
+    for(int32_t r = 0; r < 4; r++) {
+        canvas_draw_line(canvas, x + r, y + r, x + r, y + 6 - r);
+    }
+}
+
+
 static void subghz_view_receiver_draw_bottom_info(Canvas* canvas, SubGhzViewReceiverModel* model) {
     canvas_set_font(canvas, FontSecondary);
     const char* stat = furi_string_get_cstr(model->history_stat_str);
     if(model->dual) {
         return;
     }
-    if(model->history_item == 0 && model->mode == SubGhzViewReceiverModeLive) {
+    if((model->history_item == 0 || model->show_wave) &&
+       model->mode == SubGhzViewReceiverModeLive) {
         canvas_draw_str_aligned(canvas, 127, 62, AlignRight, AlignBottom, stat);
         canvas_draw_str(canvas, 3, 62, furi_string_get_cstr(model->preset_str));
         return;
@@ -672,16 +744,36 @@ static void subghz_view_receiver_draw_bottom_info(Canvas* canvas, SubGhzViewRece
     if(n >= sizeof(count)) n = sizeof(count) - 1;
     memcpy(count, stat, n);
     count[n] = '\0';
-    const char* shown = stat;
-    bool show_preset = preset_w > 0 &&
-                       preset_x + preset_w <= 127 - (int16_t)canvas_string_width(canvas, stat) - 1;
-    if(!show_preset && preset_w > 0 &&
-       preset_x + preset_w <= 127 - (int16_t)canvas_string_width(canvas, count) - 1) {
-        shown = count;
-        show_preset = true;
+
+    bool sa = model->history_item > 0 &&
+              model->can_save_all_callback && model->can_save_all_callback(model->saved_context);
+
+    if(sa) {
+        const int16_t btn_w = 20;
+        int16_t bx = preset_x;
+        int16_t cw = (int16_t)canvas_string_width(canvas, count);
+        if(bx + btn_w > 127 - cw - 2) bx = (int16_t)(127 - cw - 2 - btn_w);
+        if(bx < preset_x) bx = preset_x;
+        int16_t by = (int16_t)(canvas_height(canvas) - 11);
+        canvas_draw_str_aligned(canvas, 127, 62, AlignRight, AlignBottom, count);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rbox(canvas, bx, by, btn_w, 11, 3);
+        canvas_set_color(canvas, ColorWhite);
+        subghz_view_receiver_draw_floppy(canvas, bx + 4, by + 2);
+        subghz_view_receiver_draw_rarrow(canvas, bx + 13, by + 2);
+        canvas_set_color(canvas, ColorBlack);
+    } else {
+        const char* shown = stat;
+        bool show_preset = preset_w > 0 &&
+                           preset_x + preset_w <= 127 - (int16_t)canvas_string_width(canvas, stat) - 1;
+        if(!show_preset && preset_w > 0 &&
+           preset_x + preset_w <= 127 - (int16_t)canvas_string_width(canvas, count) - 1) {
+            shown = count;
+            show_preset = true;
+        }
+        if(show_preset) canvas_draw_str(canvas, preset_x, 62, preset);
+        canvas_draw_str_aligned(canvas, 127, 62, AlignRight, AlignBottom, shown);
     }
-    if(show_preset) canvas_draw_str(canvas, preset_x, 62, preset);
-    canvas_draw_str_aligned(canvas, 127, 62, AlignRight, AlignBottom, shown);
 }
 
 void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
@@ -695,7 +787,7 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
     }
 
     if(!model->dual && model->mode == SubGhzViewReceiverModeLive) {
-        if(model->history_item == 0) {
+        if(subghz_view_receiver_wave_screen(model)) {
             elements_button_center(canvas, "Config");
         } else {
             elements_button_left(canvas, "Config");
@@ -709,7 +801,8 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
     FuriString* str_buff = furi_string_alloc();
     FuriString* time_buff = furi_string_alloc();
 
-    if(!model->nodraw && (model->item_callback || model->dual)) {
+    if(!model->nodraw && (model->item_callback || model->dual) &&
+       !subghz_view_receiver_wave_screen(model)) {
         for(size_t i = 0; i < MIN(model->history_item, MENU_ITEMS); ++i) {
             size_t idx = CLAMP((uint16_t)(i + model->list_offset), model->history_item, 0);
             uint8_t type = 0;
@@ -732,16 +825,27 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
             } else {
                 canvas_set_color(canvas, ColorBlack);
             }
-            elements_string_fit_width(canvas, str_buff, scrollbar ? MAX_LEN_PX - 7 : MAX_LEN_PX);
+            bool row_saved = model->saved_callback &&
+                             model->saved_callback(model->saved_context, (uint16_t)idx);
+            int32_t label_x = 15;
+            uint16_t fit_px = scrollbar ? MAX_LEN_PX - 7 : MAX_LEN_PX;
+            if(row_saved) {
+                label_x = 24;
+                fit_px -= 9;
+            }
+            elements_string_fit_width(canvas, str_buff, fit_px);
             if(type < COUNT_OF(ReceiverItemIcons) && ReceiverItemIcons[type]) {
                 canvas_draw_icon(canvas, 4, 2 + i * FRAME_HEIGHT, ReceiverItemIcons[type]);
+            }
+            if(row_saved) {
+                subghz_view_receiver_draw_floppy(canvas, 14, 2 + i * FRAME_HEIGHT);
             }
             bool flashing = model->flash_idx == (int32_t)idx && model->flash_until != 0 &&
                             furi_get_tick() < model->flash_until;
             if(flashing) {
                 canvas_set_font(canvas, FontPrimary);
             }
-            canvas_draw_str(canvas, 15, 9 + i * FRAME_HEIGHT, furi_string_get_cstr(str_buff));
+            canvas_draw_str(canvas, label_x, 9 + i * FRAME_HEIGHT, furi_string_get_cstr(str_buff));
             if(flashing) {
                 canvas_set_font(canvas, FontSecondary);
             }
@@ -754,43 +858,56 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
     furi_string_free(str_buff);
     furi_string_free(time_buff);
     if(model->dual) {
-        const char* dual_btn[2] = {"Config", "Dual View"};
-        for(uint8_t b = 0; b < 2; b++) {
+        bool sa_show = model->can_save_all_callback &&
+                       model->can_save_all_callback(model->saved_context);
+        if(sa_show) {
             subghz_view_receiver_draw_rail_btn(
-                canvas,
-                (int32_t)(b == 0 ? 2 : 65),
-                50,
-                61,
-                13,
-                dual_btn[b],
-                model->hist_btn_focus && model->hist_btn_sel == b,
-                false);
+                canvas, 2, 50, 40, 13, "Config",
+                model->hist_btn_focus && model->hist_btn_sel == 0, false);
+            bool sa_sel = model->hist_btn_focus && model->hist_btn_sel == 1;
+            canvas_set_color(canvas, ColorBlack);
+            if(sa_sel)
+                canvas_draw_rbox(canvas, 44, 50, 22, 13, 3);
+            else
+                canvas_draw_rframe(canvas, 44, 50, 22, 13, 3);
+            if(sa_sel) canvas_set_color(canvas, ColorWhite);
+            subghz_view_receiver_draw_floppy(canvas, 48, 53);
+            subghz_view_receiver_draw_rarrow(canvas, 57, 53);
+            canvas_set_color(canvas, ColorBlack);
+            subghz_view_receiver_draw_rail_btn(
+                canvas, 68, 50, 58, 13, "Dual View",
+                model->hist_btn_focus && model->hist_btn_sel == 2, false);
+        } else {
+            subghz_view_receiver_draw_rail_btn(
+                canvas, 2, 50, 61, 13, "Config",
+                model->hist_btn_focus && model->hist_btn_sel == 0, false);
+            subghz_view_receiver_draw_rail_btn(
+                canvas, 65, 50, 61, 13, "Dual View",
+                model->hist_btn_focus && model->hist_btn_sel != 0, false);
         }
     }
 
     canvas_set_color(canvas, ColorBlack);
 
-    if(model->history_item == 0) {
-        if(model->mode == SubGhzViewReceiverModeLive) {
-            subghz_view_receiver_draw_wave(
-                canvas,
-                model->rssi_history,
-                model->rssi_history_index,
-                model->wave_line,
-                0,
-                SUBGHZ_RX_RSSI_HISTORY_SIZE,
-                49,
-                27);
-            subghz_view_receiver_draw_read_header(canvas, model);
-        } else {
-
-            canvas_set_font(canvas, FontPrimary);
-            canvas_draw_str(canvas, 63, 46, "Decoding...");
-            canvas_set_font(canvas, FontSecondary);
-        }
+    if(subghz_view_receiver_wave_screen(model)) {
+        subghz_view_receiver_draw_wave(
+            canvas,
+            model->rssi_history,
+            model->rssi_history_index,
+            model->wave_line,
+            0,
+            SUBGHZ_RX_RSSI_HISTORY_SIZE,
+            49,
+            27);
+        subghz_view_receiver_draw_read_header(canvas, model);
+    } else if(model->history_item == 0 && model->mode != SubGhzViewReceiverModeLive) {
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str(canvas, 63, 46, "Decoding...");
+        canvas_set_font(canvas, FontSecondary);
     }
 
-    if(model->mode == SubGhzViewReceiverModeLive && model->history_item > 0 && !model->dual) {
+    if(model->mode == SubGhzViewReceiverModeLive && model->history_item > 0 && !model->dual &&
+       !model->show_wave) {
         subghz_view_rssi_draw(canvas, model);
     }
     switch(model->bar_show) {
@@ -929,9 +1046,25 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
         if(on_btn) {
             if((event->key == InputKeyLeft || event->key == InputKeyRight) &&
                (event->type == InputTypeShort || event->type == InputTypeRepeat)) {
+                bool right = (event->key == InputKeyRight);
                 with_view_model(
                     subghz_receiver->view, SubGhzViewReceiverModel * model,
-                    { model->hist_btn_sel = model->hist_btn_sel ? 0 : 1; }, true);
+                    {
+                        bool any = model->can_save_all_callback &&
+                                   model->can_save_all_callback(model->saved_context);
+                        int8_t sv = (int8_t)model->hist_btn_sel;
+                        if(right) {
+                            sv++;
+                            if(sv == 1 && !any) sv = 2;
+                            if(sv > 2) sv = 2;
+                        } else {
+                            sv--;
+                            if(sv == 1 && !any) sv = 0;
+                            if(sv < 0) sv = 0;
+                        }
+                        model->hist_btn_sel = (uint8_t)sv;
+                    },
+                    true);
                 return true;
             }
             if(event->key == InputKeyUp &&
@@ -949,13 +1082,23 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
                 return true;
             }
             if(event->key == InputKeyOk && event->type == InputTypeShort) {
-                uint8_t bsel = 1;
+                uint8_t bsel = 2;
+                bool any = false;
                 with_view_model(
                     subghz_receiver->view, SubGhzViewReceiverModel * model,
-                    { bsel = model->hist_btn_sel; }, false);
+                    {
+                        bsel = model->hist_btn_sel;
+                        any = model->can_save_all_callback &&
+                              model->can_save_all_callback(model->saved_context);
+                    },
+                    false);
                 if(bsel == 0) {
                     subghz_receiver->callback(
                         SubGhzCustomEventViewReceiverConfig, subghz_receiver->context);
+                } else if(bsel == 1) {
+                    if(any)
+                        subghz_receiver->callback(
+                            SubGhzCustomEventViewReceiverSaveAll, subghz_receiver->context);
                 } else {
                     subghz_view_receiver_set_dual_dashboard(subghz_receiver, true);
                 }
@@ -992,7 +1135,22 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
 
     bool consumed = false;
     if(event->key == InputKeyBack && event->type == InputTypeShort) {
-        subghz_receiver->callback(SubGhzCustomEventViewReceiverBack, subghz_receiver->context);
+        bool to_wave = false;
+        with_view_model(
+            subghz_receiver->view,
+            SubGhzViewReceiverModel * model,
+            {
+                if(model->mode == SubGhzViewReceiverModeLive && !model->dual &&
+                   model->history_item > 0 && !model->show_wave) {
+                    model->show_wave = true;
+                    to_wave = true;
+                }
+            },
+            true);
+        if(!to_wave) {
+            subghz_receiver->callback(
+                SubGhzCustomEventViewReceiverBack, subghz_receiver->context);
+        }
         consumed = true;
     } else if(
         event->key == InputKeyUp &&
@@ -1001,7 +1159,10 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
             subghz_receiver->view,
             SubGhzViewReceiverModel * model,
             {
-                if(model->history_item == 0) {
+                if(model->show_wave && model->history_item > 0 &&
+                   model->mode == SubGhzViewReceiverModeLive && !model->dual) {
+                    model->show_wave = false;
+                } else if(model->history_item == 0) {
                     if(model->mode == SubGhzViewReceiverModeLive &&
                        event->type == InputTypeShort) {
                         subghz_receiver->callback(
@@ -1064,12 +1225,16 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
          event->type == InputTypeLong)) {
         bool empty_live = false;
         bool has_items = false;
+        SubGhzViewReceiverCanSaveAllCallback any_cb = NULL;
+        void* any_ctx = NULL;
         with_view_model(
             subghz_receiver->view,
             SubGhzViewReceiverModel * model,
             {
                 empty_live = model->mode == SubGhzViewReceiverModeLive && model->history_item == 0;
                 has_items = model->history_item != 0;
+                any_cb = model->can_save_all_callback;
+                any_ctx = model->saved_context;
             },
             false);
         if(empty_live) {
@@ -1086,6 +1251,11 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
                 now + furi_ms_to_ticks(SUBGHZ_RX_DELETE_GUARD_MS);
             subghz_receiver->callback(
                 SubGhzCustomEventViewReceiverDeleteItem, subghz_receiver->context);
+        } else if(has_items && event->type == InputTypeShort) {
+            if(any_cb && any_cb(any_ctx)) {
+                subghz_receiver->callback(
+                    SubGhzCustomEventViewReceiverSaveAll, subghz_receiver->context);
+            }
         }
         consumed = true;
     } else if(event->key == InputKeyOk && event->type == InputTypeShort) {
@@ -1118,6 +1288,9 @@ void subghz_view_receiver_enter(void* context) {
     SubGhzViewReceiver* subghz_receiver = context;
     subghz_receiver->delete_guard = false;
     subghz_receiver->delete_guard_until = 0;
+    with_view_model(
+        subghz_receiver->view, SubGhzViewReceiverModel * model, { model->show_wave = false; },
+        false);
     subghz_view_receiver_show_time_moment(context);
 }
 

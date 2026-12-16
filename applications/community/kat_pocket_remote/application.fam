@@ -1,0 +1,14 @@
+App(
+    appid="kat_pocket_remote",
+    name="KAT Pocket Remote",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="kat_pocket_remote_app",
+    stack_size=6144,
+    requires=["gui", "bt"],
+    fap_category="Sub-GHz",
+    fap_icon="images/kat_10px.png",
+    fap_icon_assets="images",
+    fap_author="CooKie",
+    fap_version="0.12",
+    fap_description="KAT Mobile companion for Princeton-family LED reception",
+)

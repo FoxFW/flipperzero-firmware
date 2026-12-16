@@ -29,6 +29,7 @@ struct Loader {
     FuriMessageQueue* queue;
     LoaderMenu* loader_menu;
     bool menu_shown;
+    bool ignore_api_mismatch;
     LoaderApplications* loader_applications;
     LoaderAppData app;
 

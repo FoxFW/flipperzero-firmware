@@ -1,0 +1,9 @@
+App(
+    appid="system_apps",
+    name="Applications not shown in menus",
+    apptype=FlipperAppType.METAPACKAGE,
+    provides=[
+        # updater_app moved to settings_apps (updater relocated to applications/settings/ on 2026-12-13)
+        # "archive",
+    ],
+)

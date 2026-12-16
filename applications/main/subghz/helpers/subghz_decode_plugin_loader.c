@@ -222,6 +222,10 @@ static const SubGhzDecodeRegistry* subghz_decode_load(const char* fal) {
     FuriString* path = furi_string_alloc();
     furi_string_printf(path, APP_DATA_PATH("plugins/%s.fal"), fal);
     PluginManagerError err = plugin_manager_load_single(manager, furi_string_get_cstr(path));
+    if(err != PluginManagerErrorNone) {
+        furi_string_printf(path, EXT_PATH("apps_data/subghz/plugins/%s.fal"), fal);
+        err = plugin_manager_load_single(manager, furi_string_get_cstr(path));
+    }
     furi_string_free(path);
     if(err != PluginManagerErrorNone) {
         plugin_manager_free(manager);

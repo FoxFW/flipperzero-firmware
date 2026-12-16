@@ -6,7 +6,7 @@
 #include <loader/loader.h>
 
 #define FMH_SETTINGS_PATH   "/ext/subghz/assets/last_subghz.settings"
-#define FMH_FOCUS_MENU_PATH "/ext/subghz/.focus_menu"
+#define FMH_FOCUS_MENU_PATH "/ext/apps_data/subghz/.focus_menu"
 #define FMH_GARAGE_FAP_PATH "/ext/apps/Sub-GHz/subghz_garage.fap"
 #define FMH_SETTINGS_TYPE   "Flipper SubGhz Last Setting File"
 #define FMH_SETTINGS_VER    3

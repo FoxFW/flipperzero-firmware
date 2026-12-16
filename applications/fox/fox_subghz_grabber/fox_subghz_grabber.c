@@ -4,6 +4,7 @@
 #include <gui/view_port.h>
 #include <gui/elements.h>
 #include <input/input.h>
+#include "helpers/radio_device_loader.h"
 #include <storage/storage.h>
 #include <notification/notification.h>
 #include <notification/notification_messages.h>
@@ -83,6 +84,26 @@ static const GrabFreq GRAB_FREQS[] = {
 #define GRAB_CFG_OLD   EXT_PATH("subghz/.fox_grabber.cfg")
 #define GRAB_CFG_MAGIC 0x47524231u
 
+typedef struct {
+    const char* name;
+    uint32_t    mask;
+} GrabGroup;
+static const GrabGroup GRAB_FREQ_GROUPS[] = {
+    {"Common",  0x000Fu},
+    {"433.92",  0x0001u},
+    {"315",     0x0002u},
+    {"868",     0x0804u},
+    {"All",     0x0FFFu},
+};
+#define GRAB_FREQ_GROUP_COUNT ((int)(sizeof(GRAB_FREQ_GROUPS) / sizeof(GRAB_FREQ_GROUPS[0])))
+static const GrabGroup GRAB_MOD_GROUPS[] = {
+    {"AM+FM", 0x000Bu},
+    {"AM",    0x0003u},
+    {"FM",    0x001Cu},
+    {"All",   0x001Fu},
+};
+#define GRAB_MOD_GROUP_COUNT ((int)(sizeof(GRAB_MOD_GROUPS) / sizeof(GRAB_MOD_GROUPS[0])))
+
 typedef enum {
     GrabScreenStart,
     GrabScreenConfig,
@@ -121,6 +142,8 @@ typedef struct {
     uint32_t   mod_mask;
     int        cfg_cursor;
     int        cfg_top;
+    int        freq_grp;
+    int        mod_grp;
     int        result_rc;
     char       saved_name[64];
     char       saved_freq[12];
@@ -320,28 +343,35 @@ static void grab_cfg_load(GrabApp* app) {
     app->freq_mask = GRAB_FREQ_MASK_DEFAULT;
     app->mod_mask  = GRAB_MOD_MASK_DEFAULT;
     Storage* st = furi_record_open(RECORD_STORAGE);
-    File* f = storage_file_alloc(st);
-    if(storage_file_open(f, GRAB_CFG_PATH, FSAM_READ, FSOM_OPEN_EXISTING) ||
-       storage_file_open(f, GRAB_CFG_OLD, FSAM_READ, FSOM_OPEN_EXISTING)) {
-        uint32_t magic = 0; uint16_t fm = 0; uint8_t mm = 0;
-        if(storage_file_read(f, &magic, sizeof(magic)) == sizeof(magic) && magic == GRAB_CFG_MAGIC &&
-           storage_file_read(f, &fm, sizeof(fm)) == sizeof(fm) &&
-           storage_file_read(f, &mm, sizeof(mm)) == sizeof(mm)) {
-            app->freq_mask = fm;
-            app->mod_mask  = mm;
+    const char* paths[2] = {GRAB_CFG_PATH, GRAB_CFG_OLD};
+    for(size_t i = 0; i < 2; i++) {
+        File* f = storage_file_alloc(st);
+        bool opened = storage_file_open(f, paths[i], FSAM_READ, FSOM_OPEN_EXISTING);
+        if(opened) {
+            uint32_t magic = 0; uint16_t fm = 0; uint8_t mm = 0;
+            if(storage_file_read(f, &magic, sizeof(magic)) == sizeof(magic) && magic == GRAB_CFG_MAGIC &&
+               storage_file_read(f, &fm, sizeof(fm)) == sizeof(fm) &&
+               storage_file_read(f, &mm, sizeof(mm)) == sizeof(mm)) {
+                app->freq_mask = fm;
+                app->mod_mask  = mm;
+            }
+            storage_file_close(f);
         }
-        storage_file_close(f);
+        storage_file_free(f);
+        if(opened) break;
     }
-    storage_file_free(f);
     furi_record_close(RECORD_STORAGE);
 }
 
 static void grab_cfg_save(GrabApp* app) {
     Storage* st = furi_record_open(RECORD_STORAGE);
+    storage_common_mkdir(st, EXT_PATH("subghz"));
+    storage_common_mkdir(st, EXT_PATH("subghz/assets"));
+    storage_common_mkdir(st, GRAB_CFG_DIR);
+    storage_common_remove(st, GRAB_CFG_OLD);
     File* f = storage_file_alloc(st);
-    storage_simply_mkdir(st, GRAB_CFG_DIR);
-    storage_simply_remove(st, GRAB_CFG_OLD);
-    if(storage_file_open(f, GRAB_CFG_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+    bool opened = storage_file_open(f, GRAB_CFG_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS);
+    if(opened) {
         uint32_t magic = GRAB_CFG_MAGIC;
         uint16_t fm = (uint16_t)app->freq_mask;
         uint8_t  mm = (uint8_t)app->mod_mask;
@@ -387,13 +417,12 @@ static int32_t grab_worker(void* ctx) {
         return 0;
     }
 
-    const SubGhzDevice* device = subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME);
+    const SubGhzDevice* device = radio_device_loader_set(NULL, SubGhzRadioDeviceTypeExternalCC1101);
     if(!device) {
         app->result_rc = -1;
         grab_set(app, GrabScreenResult, GrabStageError);
         return 0;
     }
-    subghz_devices_begin(device);
 
     const FuriHalSubGhzPreset ref_preset = GRAB_MODS[mods[0]].preset;
 
@@ -557,7 +586,7 @@ static int32_t grab_worker(void* ctx) {
     notification_message(app->notifications, &sequence_blink_stop);
     subghz_devices_idle(device);
     subghz_devices_sleep(device);
-    subghz_devices_end(device);
+    radio_device_loader_end(device);
 
     furi_mutex_acquire(app->mutex, FuriWaitForever);
     app->result_rc = rc;
@@ -634,39 +663,37 @@ static void draw_start(Canvas* c, GrabApp* app) {
     grab_two_btn(c, app->start_sel == 0, "Config", "Start");
 }
 
-static void draw_config(Canvas* c, GrabApp* app) {
-    const int total = GRAB_FREQ_COUNT + GRAB_MOD_COUNT;
-    canvas_set_font(c, FontPrimary);
-    const char* title = (app->cfg_cursor < GRAB_FREQ_COUNT) ? "Frequencies" : "Modulations";
-    canvas_draw_str(c, 2, 9, title);
-    canvas_draw_line(c, 0, 11, 127, 11);
+static int grab_grp_from_mask(const GrabGroup* g, int n, uint32_t mask) {
+    for(int i = 0; i < n; i++)
+        if(g[i].mask == mask) return i;
+    return 0;
+}
+
+static void grab_cfg_selector(Canvas* c, int y, const char* label, const char* value, bool focus) {
+    canvas_set_color(c, ColorBlack);
     canvas_set_font(c, FontSecondary);
-    for(int r = 0; r < 5; r++) {
-        int e = app->cfg_top + r;
-        if(e >= total) break;
-        int y = 21 + r * 10;
-        bool is_freq = (e < GRAB_FREQ_COUNT);
-        bool en;
-        const char* label;
-        if(is_freq) {
-            en = (app->freq_mask >> e) & 1u;
-            label = GRAB_FREQS[e].name;
-        } else {
-            int m = e - GRAB_FREQ_COUNT;
-            en = (app->mod_mask >> m) & 1u;
-            label = GRAB_MODS[m].name;
-        }
-        bool sel = (e == app->cfg_cursor);
-        if(sel) {
-            canvas_draw_box(c, 0, y - 9, 128, 11);
-            canvas_set_color(c, ColorWhite);
-        }
-        canvas_draw_frame(c, 3, y - 8, 7, 7);
-        if(en) canvas_draw_box(c, 5, y - 6, 3, 3);
-        canvas_draw_str(c, 15, y, label);
-        if(is_freq) canvas_draw_str(c, 58, y, "MHz");
-        if(sel) canvas_set_color(c, ColorBlack);
-    }
+    canvas_draw_str(c, 2, y + 11, label);
+    int bx = 34, bw = 92, bh = 15;
+    if(focus)
+        canvas_draw_rbox(c, bx, y, bw, bh, 3);
+    else
+        canvas_draw_rframe(c, bx, y, bw, bh, 3);
+    canvas_set_color(c, focus ? ColorWhite : ColorBlack);
+    canvas_draw_str_aligned(c, bx + 7, y + bh / 2, AlignCenter, AlignCenter, "<");
+    canvas_draw_str_aligned(c, bx + bw - 7, y + bh / 2, AlignCenter, AlignCenter, ">");
+    canvas_draw_str_aligned(c, bx + bw / 2, y + bh / 2, AlignCenter, AlignCenter, value);
+    canvas_set_color(c, ColorBlack);
+}
+
+static void draw_config(Canvas* c, GrabApp* app) {
+    canvas_set_color(c, ColorBlack);
+    canvas_set_font(c, FontPrimary);
+    canvas_draw_str(c, 2, 9, "Scan Config");
+    canvas_draw_line(c, 0, 11, 127, 11);
+    grab_cfg_selector(c, 16, "Freq", GRAB_FREQ_GROUPS[app->freq_grp].name, app->cfg_cursor == 0);
+    grab_cfg_selector(c, 35, "Mod", GRAB_MOD_GROUPS[app->mod_grp].name, app->cfg_cursor == 1);
+    canvas_set_font(c, FontSecondary);
+    canvas_draw_str_aligned(c, 64, 63, AlignCenter, AlignBottom, "OK: Scan   Back: Save");
 }
 
 static void draw_progress(Canvas* c, GrabApp* app) {
@@ -725,7 +752,7 @@ static void draw_result(Canvas* c, GrabApp* app) {
 
 static void draw_cb(Canvas* c, void* ctx) {
     GrabApp* app = ctx;
-    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    if(furi_mutex_acquire(app->mutex, 25) != FuriStatusOk) return;
     GrabScreen screen = app->screen;
     canvas_clear(c);
     switch(screen) {
@@ -816,23 +843,30 @@ int32_t fox_subghz_grabber_app(void* p) {
                 int rc = app->result_rc;
                 furi_mutex_release(app->mutex);
                 if(screen == GrabScreenConfig) {
-
-                    const int total = GRAB_FREQ_COUNT + GRAB_MOD_COUNT;
                     furi_mutex_acquire(app->mutex, FuriWaitForever);
                     if(event.key == InputKeyUp) {
                         if(app->cfg_cursor > 0) app->cfg_cursor--;
-                        if(app->cfg_cursor < app->cfg_top) app->cfg_top = app->cfg_cursor;
                     } else if(event.key == InputKeyDown) {
-                        if(app->cfg_cursor < total - 1) app->cfg_cursor++;
-                        if(app->cfg_cursor > app->cfg_top + 4) app->cfg_top = app->cfg_cursor - 4;
-                    } else if(event.key == InputKeyOk) {
-                        int e = app->cfg_cursor;
-                        if(e < GRAB_FREQ_COUNT) app->freq_mask ^= (1u << e);
-                        else app->mod_mask ^= (1u << (e - GRAB_FREQ_COUNT));
+                        if(app->cfg_cursor < 1) app->cfg_cursor++;
+                    } else if(event.key == InputKeyLeft || event.key == InputKeyRight) {
+                        int dir = (event.key == InputKeyRight) ? 1 : -1;
+                        if(app->cfg_cursor == 0) {
+                            int n = GRAB_FREQ_GROUP_COUNT;
+                            app->freq_grp = (app->freq_grp + dir + n) % n;
+                            app->freq_mask = GRAB_FREQ_GROUPS[app->freq_grp].mask;
+                        } else {
+                            int n = GRAB_MOD_GROUP_COUNT;
+                            app->mod_grp = (app->mod_grp + dir + n) % n;
+                            app->mod_mask = GRAB_MOD_GROUPS[app->mod_grp].mask;
+                        }
                     }
+                    bool ok = (event.key == InputKeyOk);
                     bool back = (event.key == InputKeyBack);
                     furi_mutex_release(app->mutex);
-                    if(back) {
+                    if(ok) {
+                        grab_cfg_save(app);
+                        grab_start_worker(app);
+                    } else if(back) {
                         grab_cfg_save(app);
                         grab_set(app, GrabScreenStart, GrabStageIdle);
                     }
@@ -844,7 +878,12 @@ int32_t fox_subghz_grabber_app(void* p) {
                         int s = app->start_sel;
                         if(s == 0) {
                             app->cfg_cursor = 0;
-                            app->cfg_top = 0;
+                            app->freq_grp = grab_grp_from_mask(
+                                GRAB_FREQ_GROUPS, GRAB_FREQ_GROUP_COUNT, app->freq_mask);
+                            app->mod_grp = grab_grp_from_mask(
+                                GRAB_MOD_GROUPS, GRAB_MOD_GROUP_COUNT, app->mod_mask);
+                            app->freq_mask = GRAB_FREQ_GROUPS[app->freq_grp].mask;
+                            app->mod_mask = GRAB_MOD_GROUPS[app->mod_grp].mask;
                             app->screen = GrabScreenConfig;
                         }
                         furi_mutex_release(app->mutex);
@@ -902,10 +941,10 @@ int32_t fox_subghz_grabber_app(void* p) {
     Loader* loader = furi_record_open(RECORD_LOADER);
     if(open) {
         Storage* grab_storage = furi_record_open(RECORD_STORAGE);
-        storage_simply_remove(grab_storage, "/ext/subghz/.focus_menu");
+        storage_simply_remove(grab_storage, "/ext/apps_data/subghz/.focus_menu");
         File* focus_f = storage_file_alloc(grab_storage);
         if(storage_file_open(
-               focus_f, "/ext/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+               focus_f, "/ext/apps_data/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
             const char* rr_prefix = "rawreturn:";
             storage_file_write(focus_f, rr_prefix, strlen(rr_prefix));
             storage_file_write(focus_f, open_path, strlen(open_path));

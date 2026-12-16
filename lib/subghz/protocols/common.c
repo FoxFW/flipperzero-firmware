@@ -195,3 +195,40 @@ void subghz_protocol_decoder_common_get_string(void* context, FuriString* output
     };
     subghz_decode_plugin_get_string(instance->generic.protocol_name, &input, output);
 }
+
+SubGhzProtocolStatus subghz_protocol_decoder_common_serialize_named(
+    SubGhzBlockGeneric* generic,
+    FlipperFormat* flipper_format,
+    SubGhzRadioPreset* preset,
+    const char* cnt_field,
+    const char* (*button_name)(uint8_t)) {
+    SubGhzProtocolStatus status = subghz_block_generic_serialize(generic, flipper_format, preset);
+    if(status != SubGhzProtocolStatusOk) {
+        return status;
+    }
+    if(!flipper_format_write_uint32(flipper_format, "Serial", &generic->serial, 1)) {
+        return SubGhzProtocolStatusErrorParserOthers;
+    }
+    uint32_t btn_u32 = generic->btn;
+    if(!flipper_format_write_uint32(flipper_format, "Btn", &btn_u32, 1)) {
+        return SubGhzProtocolStatusErrorParserOthers;
+    }
+    if(cnt_field != NULL) {
+        uint32_t cnt_u32 = generic->cnt;
+        if(!flipper_format_write_uint32(flipper_format, cnt_field, &cnt_u32, 1)) {
+            return SubGhzProtocolStatusErrorParserOthers;
+        }
+    }
+    if(button_name != NULL) {
+        FuriString* display = furi_string_alloc();
+        furi_string_printf(
+            display, "%s - %s", generic->protocol_name, button_name((uint8_t)generic->btn));
+        bool disp_ok =
+            flipper_format_write_string_cstr(flipper_format, "Disp", furi_string_get_cstr(display));
+        furi_string_free(display);
+        if(!disp_ok) {
+            return SubGhzProtocolStatusErrorParserOthers;
+        }
+    }
+    return SubGhzProtocolStatusOk;
+}

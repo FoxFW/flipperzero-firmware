@@ -99,6 +99,11 @@ bool subghz_history_copy_item_to_file(SubGhzHistory* instance, uint16_t idx, con
 void subghz_history_flush(SubGhzHistory* instance);
 
 void subghz_history_set_auto_save_pending(SubGhzHistory* instance, uint16_t idx, bool pending);
+
+bool subghz_history_is_user_saved(SubGhzHistory* instance, uint16_t idx);
+void subghz_history_set_user_saved(SubGhzHistory* instance, uint16_t idx, bool saved);
+bool subghz_history_find_unchecked_saved(SubGhzHistory* instance, uint16_t* out_idx);
+void subghz_history_set_saved_checked(SubGhzHistory* instance, uint16_t idx);
 void subghz_history_set_raw_end_us(SubGhzHistory* instance, uint16_t idx, uint32_t us);
 uint32_t subghz_history_get_raw_end_us(SubGhzHistory* instance, uint16_t idx);
 

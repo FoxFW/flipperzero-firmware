@@ -65,6 +65,8 @@ const SubGhzProtocol* const subghz_protocol_registry_items[] = {
     &subghz_protocol_hollarm,
     &subghz_protocol_holtek,
     &subghz_protocol_holtek_th12x,
+    &subghz_protocol_holtek_ht6p20b,
+    &subghz_protocol_ppa,
     &subghz_protocol_honda_static,
     &subghz_protocol_honda_v1,
     &subghz_protocol_honda_v10,
@@ -158,6 +160,8 @@ const SubGhzProtocol* const subghz_protocol_registry_items[] = {
     &subghz_protocol_sti3353,
     &subghz_protocol_subaru,
     &subghz_protocol_subaru_liberty_gt,
+    &subghz_protocol_subaru_v1,
+    &subghz_protocol_psa_2button,
     &subghz_protocol_suzuki,
     &subghz_protocol_telcoma_edge,
     &subghz_protocol_telecrane,
@@ -168,6 +172,7 @@ const SubGhzProtocol* const subghz_protocol_registry_items[] = {
     &subghz_protocol_urmet,
     &subghz_protocol_vag,
     &subghz_protocol_vag_polo,
+    &subghz_protocol_vw_1,
     &subghz_protocol_x10,
 };
 

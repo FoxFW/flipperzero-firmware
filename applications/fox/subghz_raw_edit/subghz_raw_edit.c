@@ -2361,7 +2361,7 @@ int32_t subghz_raw_edit_app(void *p)
             ? g_last_saved_path : direct_path;
         const char *rr_prefix = "rawreturn:";
         File *raw_edit_marker = storage_file_alloc(storage);
-        if (storage_file_open(raw_edit_marker, "/ext/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS))
+        if (storage_file_open(raw_edit_marker, "/ext/apps_data/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS))
         {
             storage_file_write(raw_edit_marker, rr_prefix, strlen(rr_prefix));
             storage_file_write(raw_edit_marker, return_path, strlen(return_path));

@@ -10,6 +10,7 @@
 #define ESP_AT_RX_BUFFER          2048
 #define ESP_AT_RAW_CAPTURE_BUFFER 4096
 #define ESP_AT_QUEUE_DEPTH        16
+#define FOX_ESP_AT_CAP_MAX        1024
 
 struct EspAt {
     FuriHalSerialHandle* serial;
@@ -21,6 +22,11 @@ struct EspAt {
     FuriMessageQueue* msg_queue;
     FuriThread* worker;
     volatile bool running;
+    char* cap_buf;
+    size_t cap_len;
+    bool cap_overflow;
+    EspAtCaptureCb capture_cb;
+    void* capture_ctx;
 };
 
 static void esp_at_rx_callback(FuriHalSerialHandle* handle, FuriHalSerialRxEvent event, void* context) {
@@ -69,12 +75,34 @@ static int32_t esp_at_worker(void* context) {
             if(n > 0 && line[n - 1] == '\r') n--;
             esp_at_emit_line(esp_at, line, n);
             line_len = 0;
-        } else if(line_len < ESP_AT_LINE_MAX - 1) {
-            line[line_len++] = (char)byte;
+
+            if(esp_at->cap_buf != NULL) {
+                size_t m = esp_at->cap_len;
+                if(m > 0 && esp_at->cap_buf[m - 1] == '\r') m--;
+                esp_at->cap_buf[m] = '\0';
+                if(!esp_at->cap_overflow && m >= 7 &&
+                   strncmp(esp_at->cap_buf, "WPA*0", 5) == 0 && esp_at->capture_cb != NULL) {
+                    esp_at->capture_cb(esp_at->capture_ctx, esp_at->cap_buf);
+                }
+                esp_at->cap_len = 0;
+                esp_at->cap_overflow = false;
+            }
         } else {
-            esp_at_emit_line(esp_at, line, line_len);
-            line_len = 0;
-            line[line_len++] = (char)byte;
+            if(esp_at->cap_buf != NULL) {
+                if(esp_at->cap_len < FOX_ESP_AT_CAP_MAX - 1) {
+                    esp_at->cap_buf[esp_at->cap_len++] = (char)byte;
+                } else {
+                    esp_at->cap_overflow = true;
+                }
+            }
+
+            if(line_len < ESP_AT_LINE_MAX - 1) {
+                line[line_len++] = (char)byte;
+            } else {
+                esp_at_emit_line(esp_at, line, line_len);
+                line_len = 0;
+                line[line_len++] = (char)byte;
+            }
         }
     }
 
@@ -129,6 +157,7 @@ EspAt* esp_at_alloc(FuriHalSerialId serial_id, uint32_t baud_rate) {
     esp_at->running = true;
     esp_at->serial = handle;
     esp_at->expansion = expansion;
+    esp_at->cap_buf = malloc(FOX_ESP_AT_CAP_MAX);
 
     esp_at->serial_owned = !furi_hal_bus_is_enabled(esp_at_bus_for_serial(serial_id));
     if(esp_at->serial_owned) {
@@ -137,7 +166,7 @@ EspAt* esp_at_alloc(FuriHalSerialId serial_id, uint32_t baud_rate) {
     furi_hal_serial_set_br(esp_at->serial, baud_rate);
     furi_hal_serial_async_rx_start(esp_at->serial, esp_at_rx_callback, esp_at, false);
 
-    esp_at->worker = furi_thread_alloc_ex("EspAtWorker", 1536, esp_at_worker, esp_at);
+    esp_at->worker = furi_thread_alloc_ex("EspAtWorker", 2560, esp_at_worker, esp_at);
     if(esp_at->worker == NULL) {
         furi_hal_serial_async_rx_stop(esp_at->serial);
         if(esp_at->serial_owned) furi_hal_serial_deinit(esp_at->serial);
@@ -147,6 +176,7 @@ EspAt* esp_at_alloc(FuriHalSerialId serial_id, uint32_t baud_rate) {
         furi_stream_buffer_free(esp_at->rx_stream);
         furi_stream_buffer_free(esp_at->raw_capture_stream);
         furi_message_queue_free(esp_at->msg_queue);
+        if(esp_at->cap_buf != NULL) free(esp_at->cap_buf);
         free(esp_at);
         return NULL;
     }
@@ -182,8 +212,15 @@ void esp_at_free(EspAt* esp_at) {
     if(esp_at->rx_stream != NULL) furi_stream_buffer_free(esp_at->rx_stream);
     if(esp_at->raw_capture_stream != NULL) furi_stream_buffer_free(esp_at->raw_capture_stream);
     if(esp_at->msg_queue != NULL) furi_message_queue_free(esp_at->msg_queue);
+    if(esp_at->cap_buf != NULL) free(esp_at->cap_buf);
     free(esp_at);
     furi_kernel_unlock();
+}
+
+void esp_at_set_capture_cb(EspAt* esp_at, EspAtCaptureCb cb, void* ctx) {
+    if(esp_at == NULL) return;
+    esp_at->capture_cb = cb;
+    esp_at->capture_ctx = ctx;
 }
 
 void esp_at_raw_capture_start(EspAt* esp_at) {

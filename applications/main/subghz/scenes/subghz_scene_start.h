@@ -19,4 +19,5 @@ enum SubmenuIndex {
     SubmenuIndexReadDual,
     SubmenuIndexRawDual,
     SubmenuIndexSignalGrabber,
+    SubmenuIndexRollback,
 };

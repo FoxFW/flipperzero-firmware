@@ -13,7 +13,7 @@
     ((SUBGHZ_HISTORY_MAX + SUBGHZ_HISTORY_BLOCK - 1U) / SUBGHZ_HISTORY_BLOCK)
 #define SUBGHZ_HISTORY_NO_NAME        0xFFFFU
 #define SUBGHZ_HISTORY_FLUSH_PER_TICK 4U
-#define SUBGHZ_HISTORY_DIR            EXT_PATH("subghz/.history")
+#define SUBGHZ_HISTORY_DIR            EXT_PATH("apps_data/subghz/.history")
 #define TAG                           "SubGhzHistory"
 
 typedef struct {
@@ -37,6 +37,8 @@ typedef struct {
     bool has_key;
     bool auto_save_pending;
     bool on_sd;
+    bool user_saved;
+    bool saved_checked;
 } SubGhzHistoryItem;
 
 ARRAY_DEF(SubGhzHistoryNameArray, FuriString*, M_POD_OPLIST)
@@ -397,7 +399,8 @@ bool subghz_history_copy_item_to_file(SubGhzHistory* instance, uint16_t idx, con
 static bool subghz_history_write_file(SubGhzHistory* instance, uint32_t file_id, FlipperFormat* ff) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
     if(!instance->dir_ready) {
-        instance->dir_ready = storage_simply_mkdir(storage, EXT_PATH("subghz")) &&
+        instance->dir_ready = storage_simply_mkdir(storage, EXT_PATH("apps_data")) &&
+                              storage_simply_mkdir(storage, EXT_PATH("apps_data/subghz")) &&
                               storage_simply_mkdir(storage, SUBGHZ_HISTORY_DIR);
     }
     bool ok = false;
@@ -463,6 +466,47 @@ void subghz_history_set_auto_save_pending(SubGhzHistory* instance, uint16_t idx,
     furi_mutex_acquire(instance->mutex, FuriWaitForever);
     SubGhzHistoryItem* item = subghz_history_at(instance, idx);
     if(item) item->auto_save_pending = pending;
+    furi_mutex_release(instance->mutex);
+}
+
+bool subghz_history_is_user_saved(SubGhzHistory* instance, uint16_t idx) {
+    furi_assert(instance);
+    furi_mutex_acquire(instance->mutex, FuriWaitForever);
+    SubGhzHistoryItem* item = subghz_history_at(instance, idx);
+    bool res = item ? item->user_saved : false;
+    furi_mutex_release(instance->mutex);
+    return res;
+}
+
+void subghz_history_set_user_saved(SubGhzHistory* instance, uint16_t idx, bool saved) {
+    furi_assert(instance);
+    furi_mutex_acquire(instance->mutex, FuriWaitForever);
+    SubGhzHistoryItem* item = subghz_history_at(instance, idx);
+    if(item) item->user_saved = saved;
+    furi_mutex_release(instance->mutex);
+}
+
+bool subghz_history_find_unchecked_saved(SubGhzHistory* instance, uint16_t* out_idx) {
+    furi_assert(instance);
+    furi_mutex_acquire(instance->mutex, FuriWaitForever);
+    bool found = false;
+    for(uint16_t i = 0; i < instance->count; i++) {
+        SubGhzHistoryItem* item = subghz_history_at(instance, i);
+        if(item && !item->saved_checked && !item->user_saved) {
+            *out_idx = i;
+            found = true;
+            break;
+        }
+    }
+    furi_mutex_release(instance->mutex);
+    return found;
+}
+
+void subghz_history_set_saved_checked(SubGhzHistory* instance, uint16_t idx) {
+    furi_assert(instance);
+    furi_mutex_acquire(instance->mutex, FuriWaitForever);
+    SubGhzHistoryItem* item = subghz_history_at(instance, idx);
+    if(item) item->saved_checked = true;
     furi_mutex_release(instance->mutex);
 }
 
@@ -994,6 +1038,8 @@ bool subghz_history_replace_item(
     if(item->ff) flipper_format_free(item->ff);
     item->ff = ff;
     item->on_sd = false;
+    item->user_saved = false;
+    item->saved_checked = false;
     item->type = type;
     item->has_key = false;
     item->serial = 0;

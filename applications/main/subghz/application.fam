@@ -2714,6 +2714,78 @@ App(
 )
 
 App(
+    appid="decode_holtek_ht6p20b",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="decode_holtek_ht6p20b_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/decode_holtek_ht6p20b.c"],
+)
+
+App(
+    appid="enc_holtek_ht6p20b",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="enc_holtek_ht6p20b_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/enc_holtek_ht6p20b.c"],
+)
+
+App(
+    appid="decode_ppa",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="decode_ppa_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/decode_ppa.c"],
+)
+
+App(
+    appid="enc_ppa",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="enc_ppa_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/enc_ppa.c"],
+)
+
+App(
+    appid="decode_subaru_v1",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="decode_subaru_v1_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/decode_subaru_v1.c"],
+)
+
+App(
+    appid="enc_subaru_v1",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="enc_subaru_v1_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/enc_subaru_v1.c"],
+)
+
+App(
+    appid="decode_vw_1",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="decode_vw_1_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/decode_vw_1.c"],
+)
+
+App(
+    appid="enc_vw_1",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="enc_vw_1_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/enc_vw_1.c"],
+)
+
+App(
     appid="enc_treadmill37",
     apptype=FlipperAppType.PLUGIN,
     targets=["f7"],
@@ -2783,4 +2855,22 @@ App(
     entry_point="enc_doorbell32_ep",
     requires=["subghz"],
     sources=["protocols_ext/enc_doorbell32.c"],
+)
+
+App(
+    appid="decode_psa_2button",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="decode_psa_2button_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/decode_psa_2button.c"],
+)
+
+App(
+    appid="enc_psa_2button",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="enc_psa_2button_ep",
+    requires=["subghz"],
+    sources=["protocols_ext/enc_psa_2button.c"],
 )

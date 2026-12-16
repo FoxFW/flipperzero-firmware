@@ -415,10 +415,6 @@ SubGhzProtocolStatus subghz_protocol_decoder_chrysler_serialize(
         return status;
     }
 
-    if(!flipper_format_rewind(flipper_format)) {
-        return SubGhzProtocolStatusErrorParserOthers;
-    }
-
     const uint16_t key2 = __builtin_bswap16(instance->data_2);
     if(!flipper_format_write_hex(flipper_format, "Key_2", (const uint8_t*)&key2, 2)) {
         return SubGhzProtocolStatusErrorParserOthers;

@@ -742,7 +742,7 @@ int32_t fox_hitag2_hell_app(void* p) {
         Storage* storage = furi_record_open(RECORD_STORAGE);
         File* f = storage_file_alloc(storage);
         if(storage_file_open(
-               f, "/ext/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+               f, "/ext/apps_data/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
             const char* km_prefix = "keymethod:";
             storage_file_write(f, km_prefix, strlen(km_prefix));
             storage_file_write(

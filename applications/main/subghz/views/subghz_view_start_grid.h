@@ -18,7 +18,8 @@
 #define SGRID_IDX_MODLIST       14
 #define SGRID_IDX_KEELOQ        15
 #define SGRID_IDX_KEELOQBF      16
-#define SGRID_BTN_COUNT         17
+#define SGRID_IDX_ROLLBACK      17
+#define SGRID_BTN_COUNT         18
 
 #ifdef __cplusplus
 extern "C" {

@@ -465,7 +465,7 @@ int32_t fox_rf_jammer_app(void* p) {
     if(launched_from_subghz) {
         Storage* storage = furi_record_open(RECORD_STORAGE);
         File* f = storage_file_alloc(storage);
-        if(storage_file_open(f, "/ext/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+        if(storage_file_open(f, "/ext/apps_data/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
             const char* marker = "menu:jammer";
             storage_file_write(f, marker, strlen(marker));
             storage_file_close(f);

@@ -218,6 +218,8 @@ static bool subghz_scene_receiver_info_draw_bar(SubGhz* subghz) {
     subghz_txrx_get_frequency_and_modulation(subghz->txrx, frequency_str, modulation_str, false);
     subghz_protocol_decoder_base_get_string(subghz_txrx_get_decoder(subghz->txrx), text);
 
+    bool is_dynamic =
+        subghz_txrx_get_decoder(subghz->txrx)->protocol->type == SubGhzProtocolTypeDynamic;
     bool is_serializable = subghz_txrx_protocol_is_serializable(subghz->txrx);
     FlipperFormat* info_rx_ff =
         subghz_history_get_raw_data(subghz->history, subghz->idx_menu_chosen);
@@ -251,15 +253,32 @@ static bool subghz_scene_receiver_info_draw_bar(SubGhz* subghz) {
     uint8_t primary = 0;
     bool have_primary = false;
 
+    if(is_dynamic) {
+        subghz_receiver_info_bar_add_button(
+            subghz->receiver_info_bar, "Rollback", false,
+            SubGhzCustomEventSceneReceiverInfoRollback, 0);
+        idx++;
+    }
+
+    int save_idx = -1;
+    if(is_serializable) {
+        save_idx = (int)idx;
+        subghz_receiver_info_bar_add_button(
+            subghz->receiver_info_bar,
+            (has_saved_match && !from_decode_raw) ? "Update" : "Save", false,
+            SubGhzCustomEventSceneReceiverInfoSave, 0);
+        idx++;
+    }
+
     if(info_raw_capable && info_needs_decrypt) {
 
         subghz_receiver_info_bar_add_button(
-            subghz->receiver_info_bar, subghz_scene_receiver_info_decrypt_label(subghz), false,
-            SubGhzCustomEventSceneReceiverInfoDecrypt, 0);
-        idx++;
-        subghz_receiver_info_bar_add_button(
             subghz->receiver_info_bar, "Raw", false,
             SubGhzCustomEventSceneReceiverInfoTxFull, 0);
+        idx++;
+        subghz_receiver_info_bar_add_button(
+            subghz->receiver_info_bar, subghz_scene_receiver_info_decrypt_label(subghz), false,
+            SubGhzCustomEventSceneReceiverInfoDecrypt, 0);
         primary = idx;
         have_primary = true;
         idx++;
@@ -293,18 +312,12 @@ static bool subghz_scene_receiver_info_draw_bar(SubGhz* subghz) {
             idx++;
         }
     }
-    if(is_serializable) {
-        subghz_receiver_info_bar_add_button(
-            subghz->receiver_info_bar,
-            (has_saved_match && !from_decode_raw) ? "Update" : "Save", false,
-            SubGhzCustomEventSceneReceiverInfoSave, 0);
-        if(!have_primary) {
-            primary = idx;
-            have_primary = true;
-        }
-        idx++;
+    if(save_idx >= 0) {
+        primary = (uint8_t)save_idx;
+        have_primary = true;
     }
     UNUSED(idx);
+    UNUSED(have_primary);
 
     subghz_receiver_info_bar_set_info(
         subghz->receiver_info_bar,
@@ -484,6 +497,22 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
                 }
             }
             return true;
+        } else if(event.event == SubGhzCustomEventSceneReceiverInfoRollback) {
+            FlipperFormat* seed_history =
+                subghz_history_get_raw_data(subghz->history, subghz->idx_menu_chosen);
+            FlipperFormat* seed_data = subghz_txrx_get_fff_data(subghz->txrx);
+            Stream* seed_src = flipper_format_get_raw_stream(seed_history);
+            Stream* seed_dst = flipper_format_get_raw_stream(seed_data);
+            stream_seek(seed_src, 0, StreamOffsetFromStart);
+            stream_clean(seed_dst);
+            stream_copy_full(seed_src, seed_dst);
+            stream_seek(seed_dst, 0, StreamOffsetFromStart);
+            subghz_save_protocol_to_file(subghz, seed_data, SUBGHZ_ROLLBACK_SEED_PATH);
+            subghz_txrx_stop(subghz->txrx);
+            subghz->state_notifications = SubGhzNotificationStateIDLE;
+            subghz_scene_start_launch_and_exit(
+                subghz, SUBGHZ_ROLLBACK_FAP_PATH, SUBGHZ_ROLLBACK_SEED_PATH, true);
+            return true;
         } else if(event.event == SubGhzCustomEventSceneReceiverInfoDecrypt) {
 
             if(!subghz_scene_receiver_info_update_parser(subghz)) {
@@ -518,10 +547,14 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
                 SubGhzRecoveryAction act = subghz_recovery_primary_action(dec_history);
                 if(act == SubGhzRecoveryActionHitag) {
                     subghz->state_notifications = SubGhzNotificationStateIDLE;
+                    subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
+                    subghz_txrx_stop(subghz->txrx);
                     scene_manager_next_scene(subghz->scene_manager, SubGhzSceneFiatV1KeyMethod);
                     return true;
                 } else if(act == SubGhzRecoveryActionSeedBf) {
                     subghz->state_notifications = SubGhzNotificationStateIDLE;
+                    subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
+                    subghz_txrx_stop(subghz->txrx);
                     scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSeedBf);
                     return true;
                 } else if(act == SubGhzRecoveryActionKeeloq) {

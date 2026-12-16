@@ -113,21 +113,6 @@ static const char* kia_v7_get_button_name(uint8_t button) {
     }
 }
 
-static SubGhzProtocolStatus
-    kia_v7_write_display(FlipperFormat* flipper_format, const char* protocol_name, uint8_t button) {
-    SubGhzProtocolStatus status = SubGhzProtocolStatusOk;
-    FuriString* display = furi_string_alloc();
-
-    furi_string_printf(display, "%s - %s", protocol_name, kia_v7_get_button_name(button));
-
-    if(!flipper_format_write_string_cstr(flipper_format, "Disp", furi_string_get_cstr(display))) {
-        status = SubGhzProtocolStatusErrorParserOthers;
-    }
-
-    furi_string_free(display);
-    return status;
-}
-
 static void kia_v7_decode_key_common(
     SubGhzBlockGeneric* generic,
     uint8_t* decoded_button,
@@ -389,31 +374,18 @@ SubGhzProtocolStatus kia_protocol_decoder_v7_serialize(
     SubGhzProtocolDecoderKiaV7* instance = context;
     kia_v7_decode_key_decoder(instance);
 
-    SubGhzProtocolStatus status =
-        subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
+    SubGhzProtocolStatus status = subghz_protocol_decoder_common_serialize_named(
+        &instance->generic, flipper_format, preset, "Cnt", kia_v7_get_button_name);
     if(status != SubGhzProtocolStatusOk) {
         return status;
     }
 
-    uint32_t serial = instance->generic.serial & 0x0FFFFFFFU;
-    if(!flipper_format_write_uint32(flipper_format, "Serial", &serial, 1)) {
-        return SubGhzProtocolStatusErrorParserOthers;
-    }
-    uint32_t btn_u32 = (uint32_t)(instance->decoded_button & 0x0FU);
-    if(!flipper_format_write_uint32(flipper_format, "Btn", &btn_u32, 1)) {
-        return SubGhzProtocolStatusErrorParserOthers;
-    }
-    uint32_t cnt_u32 = (uint32_t)(instance->generic.cnt & 0xFFFFU);
-    if(!flipper_format_write_uint32(flipper_format, "Cnt", &cnt_u32, 1)) {
-        return SubGhzProtocolStatusErrorParserOthers;
-    }
     uint32_t repeat_u32 = KIA_V7_DEFAULT_TX_REPEAT;
     if(!flipper_format_write_uint32(flipper_format, "Repeat", &repeat_u32, 1)) {
         return SubGhzProtocolStatusErrorParserOthers;
     }
 
-    return kia_v7_write_display(
-        flipper_format, instance->generic.protocol_name, instance->decoded_button);
+    return SubGhzProtocolStatusOk;
 }
 
 SubGhzProtocolStatus

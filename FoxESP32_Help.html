@@ -347,7 +347,7 @@ a{color:var(--link)}
 
   <p><strong>What you can do with it:</strong></p>
   <ul>
-    <li><strong>WiFi reconnaissance</strong> — scan access points and stations, monitor signal strength, sniff beacons/deauths/probes/raw frames, flag likely PMKID/SAE handshake activity, export a real <code>.pcap</code> file straight to Wireshark, or log a GPS-tagged wardrive to CSV.</li>
+    <li><strong>WiFi reconnaissance</strong> — scan access points and stations, monitor signal strength, sniff beacons/deauths/probes/raw frames, capture PMKID and full 4-way-handshake hashes (hashcat-22000) and flag SAE handshake activity, export a real <code>.pcap</code> file straight to Wireshark, or log a GPS-tagged wardrive to CSV.</li>
     <li><strong>WiFi attacks (gated)</strong> — broadcast or targeted deauth, custom or random beacon spam, probe flood, a joke SSID list, malformed-frame bursts, spoofed channel-switch/power-save frames, and a plain TCP port scanner.</li>
     <li><strong>MAC address tools</strong> — randomize, clone a specific address, clone the selected AP's address, or reset to the factory MAC. Software-only, no extra hardware.</li>
     <li><strong>Bluetooth LE tools</strong> — a general BLE bridge (built for a Chameleon Ultra but usable for general scan/connect/notify work), a gated multi-vendor pairing-popup spam tool, and non-gated item-tracker detection (Apple Find My, Samsung SmartTag, Tile).</li>
@@ -1633,9 +1633,14 @@ a{color:var(--link)}
 
   <div class="box tip">
     <strong>Liveness check.</strong> <code>AT</code> replies <code>OK</code>.
-    <code>info</code> replies <code>Fox ESP32 Firmware</code> — this exact
-    string is what Fox ESP32 Detector and every app's detection screen look
-    for to confirm they're talking to this firmware and not something else.
+    <code>info</code> replies <code>Fox ESP32 Firmware v&lt;version&gt; (&lt;chip&gt;)</code>
+    — for example <code>Fox ESP32 Firmware v1.6.0 (ESP32-S3)</code>. The
+    <code>Fox ESP32 Firmware</code> part is the exact string Fox ESP32 Detector and
+    every app's detection screen look for to confirm they're talking to this firmware
+    and not something else; the version and chip are shown for your reference.
+    <code>CAPS</code> lists what is compiled in (<code>CHIP:</code>, <code>FWVERSION:</code>,
+    <code>HASRFID/SUBGHZ/IR/GPS/LAB/PSRAM/BLE:</code>), and <code>STATUS</code> reports
+    uptime, free heap and PSRAM for field debugging. <code>HELP</code> (or <code>COMMANDS</code>) prints every supported command category and ends with <code>HELPDONE</code>.
   </div>
 
   <h3 id="cmd-wifi-recon">WiFi reconnaissance</h3>
@@ -1651,9 +1656,12 @@ a{color:var(--link)}
     <tr><td><code>WIFICHANNEL</code> / <code>WIFICHANNEL:&lt;1-14&gt;</code></td><td>Reads or sets the current WiFi channel</td></tr>
     <tr><td><code>WIFISIGMON</code></td><td>10 seconds of live RSSI readings for the selected AP</td></tr>
     <tr><td><code>WIFIPACKETCOUNT</code></td><td>5-second promiscuous packet count, replies <code>COUNT:&lt;n&gt;</code></td></tr>
+    <tr><td><code>WIFIPMKID</code> / <code>WIFIPMKID:&lt;seconds&gt;</code></td><td>Targeted WPA key-material capture on the selected AP (needs <code>WIFISELECT:AP</code> first). Runs for 20 seconds by default, or append <code>:&lt;seconds&gt;</code> (1&ndash;300) to set the window. Locks to the AP's channel and watches for a client's 4-way handshake &mdash; reconnect a client (toggle its WiFi), or enable attack frames to bump associated clients automatically. Prints the RSN PMKID as a <code>WPA*01*</code> line when the AP includes one in its M1, otherwise the full 4-way handshake as a <code>WPA*02*</code> line (both crack with hashcat <code>-m 22000</code>); ends with <code>PMKIDDONE:OK</code> or <code>PMKIDDONE:NONE</code>. Many consumer routers omit the PMKID, so the handshake line is the usual result. <strong>On builds compiled with raw-TX frames enabled</strong> this command bumps associated clients, so it is gated: it replies <code>ERROR:DISABLED</code> unless <code>SETTINGS:ATTACKS:ON</code> is active. The default passive build never transmits and is never gated. For an always-passive capture use <code>WIFISNIFF:PMKID</code> or <code>WIFIHARVEST</code>.</td></tr>
+    <tr><td><code>WIFIHARVEST</code> / <code>WIFIHARVEST:&lt;seconds&gt;</code></td><td>Passive key-material harvest across the whole band &mdash; no target select needed. Cycles channels 1&ndash;13 (350&nbsp;ms dwell each) collecting PMKIDs and 4-way handshakes from any nearby AP, printing the same <code>WPA*01*</code>/<code>WPA*02*</code> hashcat-22000 lines as <code>WIFIPMKID</code>. Runs for 60 seconds by default, or append <code>:&lt;seconds&gt;</code> (1&ndash;300). Never transmits, so it is always available (no attack gate).</td></tr>
   </table>
 
-  <h4>Sniff modes — <code>WIFISNIFF:&lt;mode&gt;</code> (all 8 seconds)</h4>
+  <h4>Sniff modes — <code>WIFISNIFF:&lt;mode&gt;</code> / <code>WIFISNIFF:&lt;mode&gt;:&lt;seconds&gt;</code></h4>
+  <p>Each mode runs for 8 seconds by default; append <code>:&lt;seconds&gt;</code> (1&ndash;300) to set the duration, e.g. <code>WIFISNIFF:BEACON:30</code>.</p>
   <table>
     <tr><th>Mode</th><th>Prints</th></tr>
     <tr><td><code>BEACON</code></td><td><code>BEACON:&lt;bssid&gt; rssi:&lt;n&gt;</code> per beacon frame seen</td></tr>
@@ -1661,7 +1669,7 @@ a{color:var(--link)}
     <tr><td><code>PROBE</code></td><td><code>PROBEREQ:</code>/<code>PROBERESP:&lt;src&gt;</code></td></tr>
     <tr><td><code>RAW</code></td><td><code>RAW:len:&lt;n&gt; rssi:&lt;n&gt;</code> per frame — general traffic volume</td></tr>
     <tr><td><code>MULTISSID</code></td><td>Flags likely beacon-flood activity nearby</td></tr>
-    <tr><td><code>PMKID</code></td><td>Flags EAPOL frames seen — best-effort frame-shape match, not a parsed PMKID</td></tr>
+    <tr><td><code>PMKID</code></td><td>Passively captures WPA key material on the current channel — extracts the RSN PMKID (<code>PMKID:FOUND</code> + hashcat-22000 <code>WPA*01*&lt;pmkid&gt;*&lt;ap&gt;*&lt;sta&gt;*&lt;essid&gt;</code>) when an M1 carries one, otherwise pairs a captured M1+M2 into the full 4-way handshake (<code>HANDSHAKE:FOUND</code> + <code>WPA*02*</code>). Use <code>WIFIPMKID</code> for a targeted capture on a selected AP</td></tr>
     <tr><td><code>SAE</code></td><td>Flags WPA3 SAE Commit authentication frames — best-effort, not a full SAE state machine</td></tr>
   </table>
 
@@ -2027,7 +2035,7 @@ repeat (3) {
     <li>HTTPS requests don't validate the server's certificate — fine for casual API calls, not for anything sensitive.</li>
     <li>The JSON field extractor only understands flat objects plus one level of nested <code>headers</code> — not deeply nested or general array-valued JSON (beyond the dedicated <code>[PARSE/ARRAY]</code> command).</li>
     <li>FoxScript is a small custom language, not real JavaScript — no user-defined functions, arrays, objects, or <code>while</code>/<code>for</code> loops.</li>
-    <li><code>WIFISNIFF:PMKID</code>/<code>SAE</code> flag frame shapes (an EAPOL frame was seen; a SAE Commit frame was seen) rather than performing full protocol extraction.</li>
+    <li><code>WIFISNIFF:PMKID</code> passively captures WPA key material on the current channel — the RSN PMKID into a <code>WPA*01*</code> line when an M1 carries one, otherwise a captured M1+M2 into the full 4-way handshake as a <code>WPA*02*</code> line (both hashcat-22000; or <code>WIFIPMKID</code> for a targeted capture on a selected AP); <code>WIFISNIFF:SAE</code> still only flags SAE Commit frames rather than performing full extraction.</li>
     <li><code>RFIDEMULATE</code> is not implemented — everything else in the RFID/Sub-GHz/IR/GPS command families is real, working driver code.</li>
     <li>The BLE spam payloads match each vendor's proximity-pairing packet framing (AD structure, company ID, UUID) correctly, but the exact inner payload bytes beyond that framing are a best-effort approximation.</li>
   </ul>
@@ -2069,7 +2077,7 @@ repeat (3) {
   <div class="box tip">
     Looking to run a third-party Flipper app that isn't bundled with FoxFW?
     The <a href="https://foxfw.github.io/fox-web/fap-compiler.html" style="color:#80c890;">FAP Compiler</a>
-    builds a <code>.fap</code> against FoxFW v2.1 straight from a GitHub URL —
+    builds a <code>.fap</code> against FoxFW v2.1.2 straight from a GitHub URL —
     no toolchain install required.
   </div>
 
@@ -2151,7 +2159,7 @@ repeat (3) {
       <a href="mailto:foxcustomfirmware@gmail.com">foxcustomfirmware@gmail.com</a>
       <a href="https://discord.gg/gZDqCwSGrQ" target="_blank" rel="noopener">Discord</a>
       <a href="https://github.com/FoxFW/flipperzero-firmware" target="_blank" rel="noopener">GitHub</a>
-      <span class="foot-ver">Complete User Guide · v2.1</span>
+      <span class="foot-ver">Complete User Guide · v2.1.2</span>
     </div>
     <div class="foot-donate">
       <a href="https://buymeacoffee.com/foxfw" target="_blank" rel="noopener"><img src="https://foxfw.github.io/fox-web/assets/donate/buymeacoffee.png" alt="Buy Me a Coffee" height="36"></a>

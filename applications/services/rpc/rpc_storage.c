@@ -370,6 +370,9 @@ static void rpc_system_storage_read_process(const PB_Main* request, void* contex
         }
         if(fs_operation_success) {
         do {
+            if(rpc_session_is_terminating(session)) {
+                break;
+            }
             response.command_id = request->command_id;
             response.which_content = PB_Main_storage_read_response_tag;
             response.command_status = PB_CommandStatus_OK;

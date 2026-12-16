@@ -11,6 +11,10 @@
 #include <lib/subghz/blocks/custom_btn_i.h>
 #include <string.h>
 #include <lib/subghz/blocks/bitbuf.h>
+#include <storage/storage.h>
+#include <lib/flipper_format/flipper_format.h>
+#include <toolbox/stream/buffered_file_stream.h>
+#include <toolbox/stream/stream.h>
 
 #define TAG "FiatProtocolV1"
 
@@ -670,6 +674,63 @@ bool fiat_v1_hitag2_recover(
         progress_cb, progress_ctx);
 }
 
+#define FIAT_V1_USER_KEY_MAX 64U
+static uint8_t fiat_v1_user_keys[FIAT_V1_USER_KEY_MAX][6];
+static uint8_t fiat_v1_user_key_count = 0U;
+static bool fiat_v1_user_keys_loaded = false;
+
+static bool fiat_v1_parse_hex_key(const char* s, uint8_t out[6]) {
+    uint8_t nibbles[12];
+    uint8_t n = 0U;
+    for(const char* p = s; *p != '\0'; p++) {
+        const char ch = *p;
+        uint8_t v;
+        if(ch >= '0' && ch <= '9')
+            v = (uint8_t)(ch - '0');
+        else if(ch >= 'a' && ch <= 'f')
+            v = (uint8_t)(ch - 'a' + 10);
+        else if(ch >= 'A' && ch <= 'F')
+            v = (uint8_t)(ch - 'A' + 10);
+        else
+            continue;
+        if(n >= 12U) return false;
+        nibbles[n++] = v;
+    }
+    if(n != 12U) return false;
+    for(uint8_t i = 0U; i < 6U; i++)
+        out[i] = (uint8_t)((nibbles[i * 2U] << 4U) | nibbles[i * 2U + 1U]);
+    return true;
+}
+
+static void fiat_v1_load_user_keys(void) {
+    if(fiat_v1_user_keys_loaded) return;
+    fiat_v1_user_keys_loaded = true;
+    fiat_v1_user_key_count = 0U;
+
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    Stream* stream = buffered_file_stream_alloc(storage);
+    FuriString* line = furi_string_alloc();
+    do {
+        if(!buffered_file_stream_open(
+               stream, EXT_PATH("subghz/assets/fiat_user_keys"), FSAM_READ, FSOM_OPEN_EXISTING))
+            break;
+        while(fiat_v1_user_key_count < FIAT_V1_USER_KEY_MAX && stream_read_line(stream, line)) {
+            furi_string_trim(line);
+            if(furi_string_empty(line)) continue;
+            if(furi_string_get_char(line, 0) == '#') continue;
+            uint8_t key[6];
+            if(fiat_v1_parse_hex_key(furi_string_get_cstr(line), key)) {
+                memcpy(fiat_v1_user_keys[fiat_v1_user_key_count], key, 6U);
+                fiat_v1_user_key_count++;
+            }
+        }
+    } while(false);
+    furi_string_free(line);
+    buffered_file_stream_close(stream);
+    stream_free(stream);
+    furi_record_close(RECORD_STORAGE);
+}
+
 static void fiat_v1_verify_hitag2_key(SubGhzProtocolDecoderFiatV1* instance) {
     instance->hitag2_key_valid = false;
     instance->hitag2_epoch = 0U;
@@ -679,6 +740,16 @@ static void fiat_v1_verify_hitag2_key(SubGhzProtocolDecoderFiatV1* instance) {
     const uint8_t button = instance->generic.btn;
     const uint16_t control = (uint16_t)(instance->generic.cnt & 0x03FFU);
     const uint32_t hop = instance->hop;
+
+    fiat_v1_load_user_keys();
+    for(uint8_t i = 0U; i < fiat_v1_user_key_count; i++) {
+        if(fiat_v1_key_matches(
+               uid, button, control, hop, fiat_v1_user_keys[i], instance->hitag2_epoch)) {
+            memcpy(instance->hitag2_key, fiat_v1_user_keys[i], sizeof(instance->hitag2_key));
+            instance->hitag2_key_valid = true;
+            return;
+        }
+    }
 
     for(uint8_t i = 0U; i < FIAT_V1_KNOWN_KEY_COUNT; i++) {
         if(fiat_v1_key_matches(
@@ -692,6 +763,7 @@ static void fiat_v1_verify_hitag2_key(SubGhzProtocolDecoderFiatV1* instance) {
 
 void* subghz_protocol_decoder_fiat_v1_alloc(SubGhzEnvironment* environment) {
     UNUSED(environment);
+    fiat_v1_user_keys_loaded = false;
     SubGhzProtocolDecoderFiatV1* instance = calloc(1, sizeof(SubGhzProtocolDecoderFiatV1));
     furi_check(instance);
     instance->base.protocol = &subghz_protocol_fiat_v1;

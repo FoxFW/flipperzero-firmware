@@ -7,6 +7,7 @@
 #include "message_view.h"
 #include "connect_settings.h"
 #include "session_log.h"
+#include "fox_pmkid_save.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -147,6 +148,11 @@ static void text_input_result_callback(void* context) {
     app_show_terminal(app);
 }
 
+static void fox_terminal_capture_cb(void* ctx, const char* line) {
+    App* app = (App*)ctx;
+    if(app != NULL) fox_pmkid_save_line(app->storage, line);
+}
+
 static ProbeResult app_probe_uart(App* app, size_t pin_index, size_t baud_index) {
     if(app == NULL || pin_index >= PIN_OPTION_COUNT ||
        baud_index >= (sizeof(baud_options) / sizeof(baud_options[0]))) {
@@ -155,6 +161,7 @@ static ProbeResult app_probe_uart(App* app, size_t pin_index, size_t baud_index)
 
     app->esp_at = esp_at_alloc(pin_options[pin_index].serial_id, baud_options[baud_index]);
     if(app->esp_at == NULL) return ProbeResultSerialBusy;
+    esp_at_set_capture_cb(app->esp_at, fox_terminal_capture_cb, app);
 
     esp_at_send(app->esp_at, "info");
     bool ok = app_expect_line(app, "Fox ESP32 Firmware", 1500);

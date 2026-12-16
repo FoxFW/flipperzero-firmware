@@ -446,6 +446,9 @@ bool subghz_scene_decode_raw_on_event(void* context, SceneManagerEvent event) {
             subghz->state_notifications = SubGhzNotificationStateIDLE;
 
             subghz_rx_key_state_set(subghz, SubGhzRxKeyStateRAWLoad);
+            if(!furi_string_empty(subghz->decode_raw_source)) {
+                furi_string_set(subghz->file_path, subghz->decode_raw_source);
+            }
             scene_manager_set_scene_state(
                 subghz->scene_manager, SubGhzSceneReadRAW, SubGhzCustomEventManagerNoSet);
             scene_manager_search_and_switch_to_previous_scene(

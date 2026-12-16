@@ -116,6 +116,13 @@ SubGhzProtocolStatus subghz_protocol_decoder_common_serialize_te(
     FlipperFormat* flipper_format,
     SubGhzRadioPreset* preset);
 
+SubGhzProtocolStatus subghz_protocol_decoder_common_serialize_named(
+    SubGhzBlockGeneric* generic,
+    FlipperFormat* flipper_format,
+    SubGhzRadioPreset* preset,
+    const char* cnt_field,
+    const char* (*button_name)(uint8_t));
+
 #ifdef __cplusplus
 }
 #endif

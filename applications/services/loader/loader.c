@@ -1,5 +1,6 @@
 #include "loader.h"
 #include "loader_i.h"
+#include "loader_settings.h"
 #include <applications.h>
 #include <storage/storage.h>
 #include <furi_hal.h>
@@ -666,7 +667,22 @@ static Loader* loader_alloc(void) {
     view_set_enter_callback(loader->still_loading_view, loader_still_loading_enter_callback);
     view_set_exit_callback(loader->still_loading_view, loader_still_loading_exit_callback);
     view_set_context(loader->still_loading_view, loader);
+    LoaderSettings settings;
+    loader_settings_load(&settings);
+    loader->ignore_api_mismatch = settings.ignore_api_mismatch;
     return loader;
+}
+
+bool loader_get_ignore_api_mismatch(Loader* instance) {
+    furi_check(instance);
+    return instance->ignore_api_mismatch;
+}
+
+void loader_set_ignore_api_mismatch(Loader* instance, bool ignore) {
+    furi_check(instance);
+    instance->ignore_api_mismatch = ignore;
+    LoaderSettings settings = {.ignore_api_mismatch = ignore ? 1 : 0};
+    loader_settings_save(&settings);
 }
 
 static FlipperInternalApplication const* loader_find_application_by_name_in_list(
@@ -1145,8 +1161,8 @@ static LoaderMessageLoaderStatusResult loader_do_start_by_name(
         {
             Storage* storage = furi_record_open(RECORD_STORAGE);
             if(storage_file_exists(storage, name)) {
-                status =
-                    loader_start_external_app(loader, storage, name, args, error_message, false);
+                status = loader_start_external_app(
+                    loader, storage, name, args, error_message, loader->ignore_api_mismatch);
                 if(status.value == LoaderStatusErrorApiMismatch) {
                     status = loader_start_external_app(
                         loader, storage, name, args, error_message, true);

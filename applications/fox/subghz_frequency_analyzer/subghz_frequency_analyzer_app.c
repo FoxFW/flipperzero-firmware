@@ -15,6 +15,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "helpers/radio_device_loader.h"
 
 #define RSSI_MIN     (-97.0f)
 #define RSSI_MAX     (-60.0f)
@@ -103,6 +104,7 @@ typedef struct {
     FAScreen          screen;
     uint8_t           preset_count;
     uint8_t           preset_idx;
+    const SubGhzDevice* radio_device;
 } FreqAnalyzerApp;
 
 static void fa_load_settings(FreqAnalyzerApp* app) {
@@ -179,9 +181,9 @@ static void write_freq_to_settings(uint32_t freq_hz) {
 
 static int32_t worker_fn(void* ctx) {
     FreqAnalyzerApp* app = ctx;
-    furi_hal_subghz_reset();
-    furi_hal_subghz_idle();
-    furi_hal_subghz_load_registers(
+    subghz_devices_reset(app->radio_device);
+    subghz_devices_idle(app->radio_device);
+    subghz_devices_load_preset(app->radio_device, FuriHalSubGhzPresetCustom, 
         subghz_setting_get_preset_data(app->setting, app->preset_idx));
 
     uint8_t warmup_remaining = 15;
@@ -198,12 +200,12 @@ static int32_t worker_fn(void* ctx) {
 
         for(size_t i = 0; i < app->freq_count; i++) {
             uint32_t freq = subghz_setting_get_frequency(app->setting, i);
-            if(!freq || !furi_hal_subghz_is_frequency_valid(freq)) continue;
-            furi_hal_subghz_idle();
-            furi_hal_subghz_set_frequency_and_path(freq);
-            furi_hal_subghz_rx();
+            if(!freq || !subghz_devices_is_frequency_valid(app->radio_device, freq)) continue;
+            subghz_devices_idle(app->radio_device);
+            subghz_devices_set_frequency(app->radio_device, freq);
+            subghz_devices_set_rx(app->radio_device);
             furi_delay_ms(SETTLE_MS);
-            float rssi = furi_hal_subghz_get_rssi();
+            float rssi = subghz_devices_get_rssi(app->radio_device);
             furi_mutex_acquire(app->mutex, FuriWaitForever);
             app->current_freq = freq;
             app->current_rssi = rssi;
@@ -281,8 +283,8 @@ static int32_t worker_fn(void* ctx) {
         }
         furi_mutex_release(app->mutex);
     }
-    furi_hal_subghz_idle();
-    furi_hal_subghz_sleep();
+    subghz_devices_idle(app->radio_device);
+    subghz_devices_sleep(app->radio_device);
     return 0;
 }
 
@@ -500,6 +502,8 @@ static FreqAnalyzerApp* app_alloc(void) {
     fa_load_settings(app);
     app->screen = FAScreenSetMod;
 
+    subghz_devices_init();
+    app->radio_device = radio_device_loader_set(NULL, SubGhzRadioDeviceTypeExternalCC1101);
     app->worker_thread = furi_thread_alloc_ex("FreqAnalWorker", 1024, worker_fn, app);
     furi_thread_start(app->worker_thread);
 
@@ -514,6 +518,8 @@ static void app_free(FreqAnalyzerApp* app) {
     app->worker_should_exit = true;
     furi_thread_join(app->worker_thread);
     furi_thread_free(app->worker_thread);
+    radio_device_loader_end(app->radio_device);
+    subghz_devices_deinit();
     gui_remove_view_port(app->gui, app->view_port);
     view_port_free(app->view_port);
     furi_message_queue_free(app->input_queue);
@@ -564,12 +570,12 @@ int32_t subghz_frequency_analyzer_app(void* p) {
                       event.key == InputKeyOk && event.type == InputTypeShort) {
                 furi_mutex_acquire(app->mutex, FuriWaitForever);
                 app->screen = FAScreenMain;
-                furi_hal_subghz_idle();
-                furi_hal_subghz_load_registers(
+                subghz_devices_idle(app->radio_device);
+                subghz_devices_load_preset(app->radio_device, FuriHalSubGhzPresetCustom, 
                     subghz_setting_get_preset_data(app->setting, app->preset_idx));
                 if(app->current_freq > 0)
-                    furi_hal_subghz_set_frequency_and_path(app->current_freq);
-                furi_hal_subghz_rx();
+                    subghz_devices_set_frequency(app->radio_device, app->current_freq);
+                subghz_devices_set_rx(app->radio_device);
                 furi_mutex_release(app->mutex);
                 fa_save_settings(app);
             } else if(event.key == InputKeyBack) {
@@ -617,12 +623,12 @@ int32_t subghz_frequency_analyzer_app(void* p) {
                       && (event.type == InputTypeShort || event.type == InputTypeLong)) {
                 furi_mutex_acquire(app->mutex, FuriWaitForever);
                 app->screen = FAScreenMain;
-                furi_hal_subghz_idle();
-                furi_hal_subghz_load_registers(
+                subghz_devices_idle(app->radio_device);
+                subghz_devices_load_preset(app->radio_device, FuriHalSubGhzPresetCustom, 
                     subghz_setting_get_preset_data(app->setting, app->preset_idx));
                 if(app->current_freq > 0)
-                    furi_hal_subghz_set_frequency_and_path(app->current_freq);
-                furi_hal_subghz_rx();
+                    subghz_devices_set_frequency(app->radio_device, app->current_freq);
+                subghz_devices_set_rx(app->radio_device);
                 furi_mutex_release(app->mutex);
             } else if(event.key == InputKeyOk &&
                       (event.type == InputTypeShort || event.type == InputTypeLong)) {
@@ -642,7 +648,7 @@ int32_t subghz_frequency_analyzer_app(void* p) {
                             launched_from_garage_menu ? "gmenu:readraw" : "readraw";
                         Storage* ws = furi_record_open(RECORD_STORAGE);
                         File* wf = storage_file_alloc(ws);
-                        if(storage_file_open(wf, "/ext/subghz/.focus_menu",
+                        if(storage_file_open(wf, "/ext/apps_data/subghz/.focus_menu",
                                               FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
                             storage_file_write(wf, ok_marker, strlen(ok_marker));
                         }
@@ -672,7 +678,7 @@ int32_t subghz_frequency_analyzer_app(void* p) {
             } else {
                 strncpy(marker_buf, return_marker, sizeof(marker_buf) - 1);
             }
-            ok = storage_file_open(f, "/ext/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS);
+            ok = storage_file_open(f, "/ext/apps_data/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS);
             if(ok) storage_file_write(f, marker_buf, strlen(marker_buf));
         } else {
             ok = true;

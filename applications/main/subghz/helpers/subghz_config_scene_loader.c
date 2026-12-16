@@ -564,7 +564,7 @@ static void host_launch_raw_edit(void* ctx) {
 
     Storage* raw_storage = furi_record_open(RECORD_STORAGE);
     File* raw_f = storage_file_alloc(raw_storage);
-    if(storage_file_open(raw_f, "/ext/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+    if(storage_file_open(raw_f, "/ext/apps_data/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
         const char* fp = furi_string_get_cstr(subghz->file_path);
         const char* prefix = "rawreturn:";
         storage_file_write(raw_f, prefix, strlen(prefix));

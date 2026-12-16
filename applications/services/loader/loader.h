@@ -72,6 +72,10 @@ void loader_enqueue_launch(
 
 void loader_clear_launch_queue(Loader* instance);
 
+bool loader_get_ignore_api_mismatch(Loader* instance);
+
+void loader_set_ignore_api_mismatch(Loader* instance, bool ignore);
+
 #ifdef __cplusplus
 }
 #endif

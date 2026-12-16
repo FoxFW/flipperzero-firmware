@@ -53,11 +53,6 @@ typedef enum {
 static bool mazda_v0_get_event(uint32_t duration, bool level, ManchesterEvent* event);
 static void mazda_v0_decode_key(SubGhzBlockGeneric* generic);
 
-static SubGhzProtocolStatus mazda_v0_write_display(
-    FlipperFormat* flipper_format,
-    const char* protocol_name,
-    uint8_t button);
-
 const SubGhzProtocolDecoder subghz_protocol_mazda_v0_decoder = {
     .alloc = subghz_protocol_decoder_mazda_v0_alloc,
     .free = subghz_protocol_decoder_common_free,
@@ -158,23 +153,6 @@ static void mazda_v0_decode_key(SubGhzBlockGeneric* generic) {
     generic->cnt = (((uint32_t)data[4] & 0x0F) << 16) | ((uint32_t)counter_mid << 8) |
                    (uint32_t)counter_lo;
     generic->data_count_bit = subghz_protocol_mazda_v0_const.min_count_bit_for_found;
-}
-
-static SubGhzProtocolStatus mazda_v0_write_display(
-    FlipperFormat* flipper_format,
-    const char* protocol_name,
-    uint8_t button) {
-    SubGhzProtocolStatus status = SubGhzProtocolStatusOk;
-    FuriString* display = furi_string_alloc();
-
-    furi_string_printf(display, "%s - %s", protocol_name, mazda_v0_get_button_name(button));
-
-    if(!flipper_format_write_string_cstr(flipper_format, "Disp", furi_string_get_cstr(display))) {
-        status = SubGhzProtocolStatusErrorParserOthers;
-    }
-
-    furi_string_free(display);
-    return status;
 }
 
 void* subghz_protocol_decoder_mazda_v0_alloc(SubGhzEnvironment* environment) {
@@ -301,23 +279,16 @@ SubGhzProtocolStatus subghz_protocol_decoder_mazda_v0_serialize(
     instance->button = instance->generic.btn;
     instance->count = instance->generic.cnt;
 
-    SubGhzProtocolStatus ret =
-        subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
+    SubGhzProtocolStatus ret = subghz_protocol_decoder_common_serialize_named(
+        &instance->generic, flipper_format, preset, "Cnt", mazda_v0_get_button_name);
+    if(ret != SubGhzProtocolStatusOk) {
+        return ret;
+    }
 
-    if(ret == SubGhzProtocolStatusOk) {
-        uint32_t chk =
-            mazda_v0_calculate_checksum(instance->serial, instance->button, instance->count);
-        flipper_format_write_uint32(flipper_format, "Checksum", &chk, 1);
-
-        flipper_format_write_uint32(flipper_format, "Serial", &instance->serial, 1);
-
-        uint32_t temp = instance->button;
-        flipper_format_write_uint32(flipper_format, "Btn", &temp, 1);
-
-        flipper_format_write_uint32(flipper_format, "Cnt", &instance->count, 1);
-
-        ret = mazda_v0_write_display(
-            flipper_format, instance->generic.protocol_name, instance->button);
+    uint32_t chk =
+        mazda_v0_calculate_checksum(instance->serial, instance->button, instance->count);
+    if(!flipper_format_write_uint32(flipper_format, "Checksum", &chk, 1)) {
+        return SubGhzProtocolStatusErrorParserOthers;
     }
 
     return ret;

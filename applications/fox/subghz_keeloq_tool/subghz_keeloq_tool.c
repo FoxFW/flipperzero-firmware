@@ -3,7 +3,7 @@
 #include <loader/loader.h>
 #include <string.h>
 
-#define KEELOQ_TOOL_FOCUS_FILE EXT_PATH("subghz/.focus_menu")
+#define KEELOQ_TOOL_FOCUS_FILE EXT_PATH("apps_data/subghz/.focus_menu")
 
 static bool keeloq_tool_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
@@ -140,7 +140,7 @@ int32_t subghz_keeloq_tool_app(void* p) {
                 "inforeturn:%s", furi_string_get_cstr(app->signal_path));
             File* f = storage_file_alloc(app->storage);
             if(storage_file_open(
-                   f, EXT_PATH("subghz/.focus_file"), FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+                   f, EXT_PATH("apps_data/subghz/.focus_file"), FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
                 storage_file_write(f, furi_string_get_cstr(marker), furi_string_size(marker));
             }
             storage_file_close(f);

@@ -1,0 +1,19 @@
+App(
+    appid="fox_subghz_rollback",
+    name="Rollback",
+    apptype=FlipperAppType.EXTERNAL,
+    icon="I_fox_generic_14x14",
+    entry_point="fox_subghz_rollback_app",
+    requires=[
+        "gui",
+        "subghz",
+        "dialogs",
+    ],
+    stack_size=4 * 1024,
+    fap_icon="icon.png",
+    fap_icon_assets="images",
+    fap_category="Sub-GHz",
+    fap_author="FoxFW",
+    fap_version="0.1",
+    fap_description="Rollback / Replay: capture sequential key-fob presses and replay them in order to resync a rolling code (Honda and other makes, KeeLoq and KL Unknown, gates). Fixed codes fall back to a 1-press replay.",
+)

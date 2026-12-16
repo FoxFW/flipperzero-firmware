@@ -238,6 +238,13 @@ bool subghz_scene_receiver_dual_on_event(void* context, SceneManagerEvent event)
             }
             consumed = true;
             break;
+        case SubGhzCustomEventViewReceiverSaveAll:
+            s_dual_pause_on_return = s_dual_paused;
+            subghz->state_notifications = SubGhzNotificationStateIDLE;
+            subghz_scene_receiver_dual_stop(subghz, SubGhzRadioDeviceTypeInternal);
+            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaveAll);
+            consumed = true;
+            break;
         case SubGhzCustomEventViewReceiverConfig:
             s_dual_pause_on_return = s_dual_paused;
             subghz->state_notifications = SubGhzNotificationStateIDLE;

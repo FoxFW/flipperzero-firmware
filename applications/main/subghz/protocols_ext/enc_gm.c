@@ -103,6 +103,7 @@ static bool gm_encoder_build_upload(SubGhzProtocolEncoderGM* instance) {
         upload[index++] = level_duration_make(false, bit ? GM_TE_LONG : GM_TE_SHORT);
     }
 
+    upload[index++] = level_duration_make(true, GM_TE_SHORT);
     upload[index++] = level_duration_make(false, GM_RESET_US);
 
     instance->encoder.size_upload = index;

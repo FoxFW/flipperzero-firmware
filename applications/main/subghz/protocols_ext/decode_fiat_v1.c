@@ -45,14 +45,12 @@ static uint8_t fiat_v1_custom_to_btn(uint8_t custom, uint8_t original_btn);
 
 static const char* fiat_v1_button_name(uint8_t button) {
     switch(button) {
-    case 0x8U:
-        return "Unlock";
-    case 0x4U:
-        return "Lock";
-    case 0x2U:
-        return "Trunk";
     case 0x1U:
-        return "Close";
+        return "Trunk";
+    case 0x2U:
+        return "Lock";
+    case 0x4U:
+        return "Unlock";
     default:
         return "Unknown";
     }

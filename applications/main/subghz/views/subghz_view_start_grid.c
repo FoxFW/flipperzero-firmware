@@ -57,24 +57,26 @@ static const SubGhzGridBtnDef k_btns[SGRID_BTN_COUNT] = {
     {0, 2, false,"Saved",              11, { 2,  6, NN,  5}, &I_btn_saved_10x10},
     {1, 2, false,"Add Manual",         12, { 3,  6,  4, NN}, &I_btn_addmanually_10x10},
 
-    {0, 3, true, "Radio Settings",     16, { 4,  7, NN, NN}, &I_btn_radiosettings_10x10},
+    {0, 3, true, "Radio Settings",     16, { 4, 17, NN, NN}, &I_btn_radiosettings_10x10},
 
-    {0, 4, true, "Signal Grabber",     28, { 6,  8, NN, NN}, &I_btn_grabber_10x10},
-    {0, 5, true, "Frequency Analyzer", 13, { 7,  9, NN, NN}, &I_btn_frequencyanalyzer_10x10},
-    {0, 6, true, "Modulation Analyzer",14, { 8, 10, NN, NN}, &I_btn_modulationanalyzer_10x10},
+    {0, 5, true, "Signal Grabber",     28, {17,  8, NN, NN}, &I_btn_grabber_10x10},
+    {0, 6, true, "Frequency Analyzer", 13, { 7,  9, NN, NN}, &I_btn_frequencyanalyzer_10x10},
+    {0, 7, true, "Modulation Analyzer",14, { 8, 10, NN, NN}, &I_btn_modulationanalyzer_10x10},
 
-    {0, 7, true, "RF Jammer",          23, { 9, 11, NN, NN}, &I_rf_jammer_10x10},
-    {0, 8, true, "SubRATT",            25, {10, 12, NN, NN}, &I_subratt_10x10},
-    {0, 9, true, "TPMS Reader",        24, {11, 13, NN, NN}, &I_btn_tpms_10x10},
+    {0, 8, true, "RF Jammer",          23, { 9, 11, NN, NN}, &I_rf_jammer_10x10},
+    {0, 9, true, "SubRATT",            25, {10, 12, NN, NN}, &I_subratt_10x10},
+    {0,10, true, "TPMS Reader",        24, {11, 13, NN, NN}, &I_btn_tpms_10x10},
 
-    {0,10, false,"Protocols",          17, {12, 15, NN, 14}, &I_btn_protocols_10x10},
-    {1,10, false,"Modulations",        18, {12, 16, 13, NN}, &I_btn_modulation_10x10},
+    {0,11, false,"Protocols",          17, {12, 15, NN, 14}, &I_btn_protocols_10x10},
+    {1,11, false,"Modulations",        18, {12, 16, 13, NN}, &I_btn_modulation_10x10},
 
-    {0,11, false,"KeeLoq Keys",        20, {13,  0, NN, 16}, &I_btn_keyloqkeys_10x10},
-    {1,11, false,"KeeLoq BF",          21, {14,  1, 15, NN}, &I_btn_keyloqbf_10x10},
+    {0,12, false,"KeeLoq Keys",        20, {13,  0, NN, 16}, &I_btn_keyloqkeys_10x10},
+    {1,12, false,"KeeLoq BF",          21, {14,  1, 15, NN}, &I_btn_keyloqbf_10x10},
+
+    {0, 4, true, "Rollback",           29, { 6,  7, NN, NN}, &I_btn_readraw_10x10},
 };
 
-#define TOTAL_ROWS 12
+#define TOTAL_ROWS 13
 
 typedef struct {
     uint8_t selected;

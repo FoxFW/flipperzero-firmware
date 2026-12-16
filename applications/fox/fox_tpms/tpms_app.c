@@ -230,7 +230,7 @@ int32_t tpms_app(void* p) {
     if(return_marker[0]) {
         Storage* storage = furi_record_open(RECORD_STORAGE);
         File* file = storage_file_alloc(storage);
-        if(storage_file_open(file, "/ext/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+        if(storage_file_open(file, "/ext/apps_data/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
             storage_file_write(file, return_marker, strlen(return_marker));
         }
         storage_file_close(file);

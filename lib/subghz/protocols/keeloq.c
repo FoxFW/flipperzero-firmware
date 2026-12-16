@@ -692,13 +692,6 @@ static uint32_t subghz_protocol_keeloq_disc_mask(const char* name) {
     if(strcmp(name, "NICE_Smilo") == 0 || strcmp(name, "NICE_MHOUSE") == 0 ||
        strcmp(name, "JCM_Tech") == 0)
         return 0xFFu;
-    if(strcmp(name, "DTM_Neo") == 0 || strcmp(name, "FAAC_RC,XT") == 0 ||
-       strcmp(name, "Mutanco_Mutancode") == 0 || strcmp(name, "Came_Space") == 0 ||
-       strcmp(name, "Genius_Bravo") == 0 || strcmp(name, "GSN") == 0 ||
-       strcmp(name, "Rosh") == 0 || strcmp(name, "Rossi") == 0 || strcmp(name, "Pecinin") == 0 ||
-       strcmp(name, "Steelmate") == 0 || strcmp(name, "Cardin_S449") == 0 ||
-       strcmp(name, "Stilmatic") == 0)
-        return 0xFFFu;
     return 0x3FFu;
 }
 

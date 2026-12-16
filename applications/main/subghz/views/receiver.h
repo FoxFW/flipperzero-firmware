@@ -15,6 +15,9 @@ typedef void (*SubGhzViewReceiverItemCallback)(
     FuriString* time,
     uint8_t* type);
 
+typedef bool (*SubGhzViewReceiverSavedCallback)(void* context, uint16_t idx);
+typedef bool (*SubGhzViewReceiverCanSaveAllCallback)(void* context);
+
 void subghz_view_receiver_set_mode(
     SubGhzViewReceiver* subghz_receiver,
     SubGhzViewReceiverMode mode);
@@ -69,6 +72,12 @@ void subghz_view_receiver_add_data_progress(
 void subghz_view_receiver_set_item_callback(
     SubGhzViewReceiver* subghz_receiver,
     SubGhzViewReceiverItemCallback callback,
+    void* context);
+
+void subghz_view_receiver_set_saved_callback(
+    SubGhzViewReceiver* subghz_receiver,
+    SubGhzViewReceiverSavedCallback saved_callback,
+    SubGhzViewReceiverCanSaveAllCallback can_save_all_callback,
     void* context);
 
 void subghz_view_receiver_add_item_to_menu(SubGhzViewReceiver* subghz_receiver);

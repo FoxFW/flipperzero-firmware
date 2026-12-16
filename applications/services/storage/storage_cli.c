@@ -679,6 +679,6 @@ void storage_cli(PipeSide* pipe, FuriString* args, void* context) {
 CLI_COMMAND_INTERFACE(
     storage,
     storage_cli,
-    CliCommandFlagParallelSafe | CliCommandFlagUseShellThread,
+    CliCommandFlagParallelSafe,
     4 * 1024,
     CLI_APPID);

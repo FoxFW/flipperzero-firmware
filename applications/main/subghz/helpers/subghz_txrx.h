@@ -185,6 +185,8 @@ void subghz_txrx_dual_set_jam(
     size_t ext_jam_preset_data_size);
 
 bool subghz_txrx_dual_rx_start(SubGhzTxRx* instance);
+void subghz_txrx_set_single_rx_gate(SubGhzTxRx* instance, bool enabled, int16_t manual_floor_db);
+
 void subghz_txrx_dual_set_rssi(
     SubGhzTxRx* instance, uint8_t int_idx, uint8_t ext_idx, bool adaptive);
 void subghz_txrx_dual_rx_stop(SubGhzTxRx* instance, SubGhzRadioDeviceType main_device);

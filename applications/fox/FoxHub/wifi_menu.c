@@ -56,6 +56,7 @@ typedef enum {
     MenuReconPacketCount,
     MenuReconWardrive,
     MenuReconPcap,
+    MenuReconCapturePmkid,
 } MenuReconIndex;
 
 typedef enum {
@@ -108,6 +109,8 @@ void wifi_render_menu(App* app, MenuContext ctx) {
             app->submenu, "Scan Stations", MenuReconScanSta, app_menu_item_callback, app);
         submenu_add_item(
             app->submenu, "Select AP", MenuReconSelectAp, app_menu_item_callback, app);
+        submenu_add_item(
+            app->submenu, "Capture PMKID", MenuReconCapturePmkid, app_menu_item_callback, app);
         submenu_add_item(
             app->submenu,
             "Signal Monitor",
@@ -530,6 +533,218 @@ static void action_scan_stas(App* app) {
         }
     }
     app_log(app, "%d station(s) found.", count);
+    app_render_log(app);
+}
+
+#define FOX_PMKID_DIR      "/ext/PMKID"
+#define FOX_PMKID_NAME_MAX 33
+#define FOX_PMKID_ACC_MAX  768
+
+static int fox_pmkid_hex_val(char c) {
+    if(c >= '0' && c <= '9') return c - '0';
+    if(c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if(c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static bool fox_pmkid_save_wpa_line(Storage* storage, const char* line) {
+    if(storage == NULL || line == NULL) return false;
+    if(strncmp(line, "WPA*01*", 7) != 0 && strncmp(line, "WPA*02*", 7) != 0) return false;
+
+    const char* fstart[6];
+    size_t flen[6];
+    int nf = 0;
+    const char* seg = line;
+    for(const char* p = line; nf < 6; p++) {
+        if(*p == '*' || *p == '\0') {
+            fstart[nf] = seg;
+            flen[nf] = (size_t)(p - seg);
+            nf++;
+            if(*p == '\0') break;
+            seg = p + 1;
+        }
+    }
+    if(nf < 6) return false;
+    if(flen[3] == 0) return false;
+
+    char name[FOX_PMKID_NAME_MAX];
+    name[0] = '\0';
+    size_t essid_hex = flen[5];
+    if(essid_hex >= 2 && (essid_hex % 2) == 0) {
+        size_t w = 0;
+        bool ok = true;
+        for(size_t i = 0; i + 1 < essid_hex && w + 1 < sizeof(name); i += 2) {
+            int hi = fox_pmkid_hex_val(fstart[5][i]);
+            int lo = fox_pmkid_hex_val(fstart[5][i + 1]);
+            if(hi < 0 || lo < 0) {
+                ok = false;
+                break;
+            }
+            char ch = (char)((hi << 4) | lo);
+            if(ch < 0x20 || ch > 0x7e) ch = '_';
+            name[w++] = ch;
+        }
+        name[w] = '\0';
+        if(!ok) name[0] = '\0';
+    }
+    if(name[0] == '\0') {
+        size_t n = flen[3];
+        if(n > sizeof(name) - 1) n = sizeof(name) - 1;
+        memcpy(name, fstart[3], n);
+        name[n] = '\0';
+    }
+    for(char* p = name; *p != '\0'; p++) {
+        char c = *p;
+        bool keep = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+        if(!keep) *p = '_';
+    }
+    if(name[0] == '\0') {
+        name[0] = 'c';
+        name[1] = 'a';
+        name[2] = 'p';
+        name[3] = '\0';
+    }
+
+    DateTime dt;
+    memset(&dt, 0, sizeof(dt));
+    furi_hal_rtc_get_datetime(&dt);
+    char stamp[32];
+    snprintf(
+        stamp,
+        sizeof(stamp),
+        "%04u%02u%02u-%02u%02u%02u",
+        dt.year,
+        dt.month,
+        dt.day,
+        dt.hour,
+        dt.minute,
+        dt.second);
+
+    char path[128];
+    snprintf(path, sizeof(path), "%s/%s_%s.22000", FOX_PMKID_DIR, name, stamp);
+
+    storage_simply_mkdir(storage, FOX_PMKID_DIR);
+
+    File* file = storage_file_alloc(storage);
+    if(file == NULL) return false;
+    bool ok_write = false;
+    if(storage_file_open(file, path, FSAM_READ_WRITE, FSOM_OPEN_APPEND)) {
+        storage_file_write(file, line, strlen(line));
+        storage_file_write(file, "\n", 1);
+        storage_file_close(file);
+        ok_write = true;
+    }
+    storage_file_free(file);
+    return ok_write;
+}
+
+static void action_capture_pmkid(App* app) {
+    app_log(app, "Capture PMKID/handshake (~20s)...");
+    app_log(app, "Select AP first if you haven't.");
+    app_render_log(app);
+
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+
+    esp_at_send(app->esp_at, "WIFIPMKID");
+
+    EspAtMsg msg;
+    uint32_t deadline = furi_get_tick() + 28000;
+    int saved = 0;
+    bool got_error = false;
+
+    char acc[FOX_PMKID_ACC_MAX];
+    size_t acc_len = 0;
+    bool acc_active = false;
+    bool acc_overflow = false;
+
+    while(furi_get_tick() < deadline) {
+        uint32_t remaining = deadline - furi_get_tick();
+        if(!esp_at_receive(app->esp_at, &msg, remaining)) break;
+
+        size_t llen = strlen(msg.line);
+
+        if(acc_active) {
+            bool continuation = true;
+            for(size_t i = 0; i < llen; i++) {
+                char c = msg.line[i];
+                bool hx = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                          (c >= 'A' && c <= 'F') || c == '*';
+                if(!hx) {
+                    continuation = false;
+                    break;
+                }
+            }
+            if(continuation) {
+                if(!acc_overflow) {
+                    if(acc_len + llen < sizeof(acc)) {
+                        memcpy(acc + acc_len, msg.line, llen);
+                        acc_len += llen;
+                    } else {
+                        acc_overflow = true;
+                    }
+                }
+                if(llen < ESP_AT_LINE_MAX - 1) {
+                    if(!acc_overflow) {
+                        acc[acc_len] = '\0';
+                        if(fox_pmkid_save_wpa_line(storage, acc)) saved++;
+                    }
+                    acc_active = false;
+                    acc_len = 0;
+                    acc_overflow = false;
+                }
+                continue;
+            }
+            if(!acc_overflow && acc_len > 0) {
+                acc[acc_len] = '\0';
+                if(fox_pmkid_save_wpa_line(storage, acc)) saved++;
+            }
+            acc_active = false;
+            acc_len = 0;
+            acc_overflow = false;
+        }
+
+        if(strncmp(msg.line, "WPA*0", 5) == 0) {
+            acc_active = true;
+            acc_len = 0;
+            acc_overflow = false;
+            if(llen < sizeof(acc)) {
+                memcpy(acc, msg.line, llen);
+                acc_len = llen;
+            } else {
+                acc_overflow = true;
+            }
+            if(llen < ESP_AT_LINE_MAX - 1) {
+                if(!acc_overflow) {
+                    acc[acc_len] = '\0';
+                    if(fox_pmkid_save_wpa_line(storage, acc)) saved++;
+                }
+                acc_active = false;
+                acc_len = 0;
+                acc_overflow = false;
+            }
+            continue;
+        }
+
+        if(strncmp(msg.line, "PMKIDDONE", 9) == 0) break;
+        if(strcmp(msg.line, "ERROR") == 0) {
+            got_error = true;
+            break;
+        }
+        app_log(app, "%s", msg.line);
+        app_render_log(app);
+    }
+
+    furi_record_close(RECORD_STORAGE);
+
+    if(got_error) {
+        app_log(app, "No AP selected - use Select AP first.");
+    } else if(saved > 0) {
+        app_log(app, "Saved %d capture(s) to /ext/PMKID/.", saved);
+    } else {
+        app_log(app, "No handshake captured.");
+        app_log(app, "Retry, or toggle a client's WiFi.");
+    }
     app_render_log(app);
 }
 
@@ -1167,6 +1382,9 @@ void wifi_menu_select(App* app, MenuContext ctx, uint32_t index) {
             break;
         case MenuReconPcap:
             run_pcap_capture(app);
+            break;
+        case MenuReconCapturePmkid:
+            action_capture_pmkid(app);
             break;
         }
         break;

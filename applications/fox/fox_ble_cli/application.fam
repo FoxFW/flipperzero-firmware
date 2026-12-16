@@ -1,0 +1,10 @@
+App(
+    appid="fox_ble_cli",
+    name="BLE CLI Bridge",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="fox_ble_cli_app",
+    requires=["gui"],
+    stack_size=4 * 1024,
+    fap_category="Fox",
+    fap_description="Bridges the Flipper CLI over Bluetooth (fe65/fe66 custom channel) so FoxDen can use the CLI tab and all-CLI TX over BLE. Launched on demand via RPC by FoxDen; exits on Back, RPC app-exit, or BLE disconnect.",
+)

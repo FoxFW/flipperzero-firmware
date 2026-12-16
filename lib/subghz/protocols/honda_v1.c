@@ -369,21 +369,10 @@ SubGhzProtocolStatus subghz_protocol_decoder_honda_v1_serialize(
     SubGhzProtocolDecoderHondaV1* instance = context;
     honda_v1_decode_fields(&instance->generic);
 
-    SubGhzProtocolStatus status =
-        subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
+    SubGhzProtocolStatus status = subghz_protocol_decoder_common_serialize_named(
+        &instance->generic, flipper_format, preset, "Cnt", honda_v1_button_name);
     if(status != SubGhzProtocolStatusOk) {
         return status;
-    }
-
-    if(!flipper_format_write_uint32(flipper_format, "Serial", &instance->generic.serial, 1)) {
-        return SubGhzProtocolStatusErrorParserOthers;
-    }
-    uint32_t btn_u32 = instance->generic.btn;
-    if(!flipper_format_write_uint32(flipper_format, "Btn", &btn_u32, 1)) {
-        return SubGhzProtocolStatusErrorParserOthers;
-    }
-    if(!flipper_format_write_uint32(flipper_format, "Cnt", &instance->generic.cnt, 1)) {
-        return SubGhzProtocolStatusErrorParserOthers;
     }
 
     uint32_t crc = instance->k2 & HONDA_V1_NIBBLE_MASK;
@@ -394,15 +383,7 @@ SubGhzProtocolStatus subghz_protocol_decoder_honda_v1_serialize(
         return SubGhzProtocolStatusErrorParserOthers;
     }
 
-    FuriString* display = furi_string_alloc();
-    furi_string_printf(
-        display, "%s - %s", instance->generic.protocol_name, honda_v1_button_name(instance->generic.btn));
-    status = SubGhzProtocolStatusOk;
-    if(!flipper_format_write_string_cstr(flipper_format, "Disp", furi_string_get_cstr(display))) {
-        status = SubGhzProtocolStatusErrorParserOthers;
-    }
-    furi_string_free(display);
-    return status;
+    return SubGhzProtocolStatusOk;
 }
 
 SubGhzProtocolStatus

@@ -30,7 +30,7 @@ void subghz_scene_start_launch_and_exit(
         if(strncmp(focus, "core:", 5) == 0) focus += 5;
         Storage* storage = furi_record_open(RECORD_STORAGE);
         File* f = storage_file_alloc(storage);
-        if(storage_file_open(f, "/ext/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+        if(storage_file_open(f, "/ext/apps_data/subghz/.focus_menu", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
             storage_file_write(f, focus, strlen(focus));
         }
         storage_file_close(f);
@@ -85,11 +85,13 @@ void subghz_scene_start_on_enter(void* context) {
     bool has_subratt       = storage_file_exists(storage, SUBGHZ_RANDOMATTACK_FAP_PATH);
     bool has_keeloq        = storage_file_exists(storage, SUBGHZ_KEELOQ_TOOL_FAP_PATH);
     bool has_grabber       = storage_file_exists(storage, SUBGHZ_GRABBER_FAP_PATH);
+    bool has_rollback      = storage_file_exists(storage, SUBGHZ_ROLLBACK_FAP_PATH);
     furi_record_close(RECORD_STORAGE);
 
     subghz_start_grid_set_visible(subghz->start_grid, SGRID_IDX_FREQANA, has_freq_analyzer);
     subghz_start_grid_set_visible(subghz->start_grid, SGRID_IDX_MODANA,  has_mod_analyzer);
     subghz_start_grid_set_visible(subghz->start_grid, SGRID_IDX_SIGNALGRABBER, has_grabber);
+    subghz_start_grid_set_visible(subghz->start_grid, SGRID_IDX_ROLLBACK, has_rollback);
 
     subghz_start_grid_set_visible(subghz->start_grid, SGRID_IDX_RADIOSETTINGS, true);
     subghz_start_grid_set_visible(subghz->start_grid, SGRID_IDX_JAMMER,  has_jammer);
@@ -123,6 +125,7 @@ void subghz_scene_start_on_enter(void* context) {
         else if(focus == SubmenuIndexReadDual)             grid_btn = SGRID_IDX_READDUAL;
         else if(focus == SubmenuIndexRawDual)              grid_btn = SGRID_IDX_RAWDUAL;
         else if(focus == SubmenuIndexSignalGrabber)        grid_btn = SGRID_IDX_SIGNALGRABBER;
+        else if(focus == SubmenuIndexRollback)             grid_btn = SGRID_IDX_ROLLBACK;
         subghz_start_grid_set_selected(subghz->start_grid, grid_btn);
     }
 
@@ -151,6 +154,9 @@ void subghz_scene_start_on_enter(void* context) {
                 subghz_scene_start_submenu_callback, subghz);
         if(has_mod_analyzer)
             submenu_add_item(subghz->submenu, "Mod. Analyzer", SubmenuIndexModulationAnalyzer,
+                subghz_scene_start_submenu_callback, subghz);
+        if(has_rollback)
+            submenu_add_item(subghz->submenu, "Rollback", SubmenuIndexRollback,
                 subghz_scene_start_submenu_callback, subghz);
         if(has_grabber)
             submenu_add_item(subghz->submenu, "Signal Grabber", SubmenuIndexSignalGrabber,
@@ -214,6 +220,10 @@ bool subghz_scene_start_on_event(void* context, SceneManagerEvent event) {
         } else if(event.event == SubmenuIndexSignalGrabber) {
             subghz_scene_start_launch_and_exit(
                 subghz, SUBGHZ_GRABBER_FAP_PATH, "core:menu:grabber", true);
+            return true;
+        } else if(event.event == SubmenuIndexRollback) {
+            subghz_scene_start_launch_and_exit(
+                subghz, SUBGHZ_ROLLBACK_FAP_PATH, "core:menu:rollback", true);
             return true;
         } else if(event.event == SubmenuIndexSaved) {
             scene_manager_set_scene_state(

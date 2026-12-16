@@ -41,6 +41,8 @@ RpcSession* rpc_session_open(Rpc* rpc, RpcOwner owner);
 
 void rpc_session_close(RpcSession* session);
 
+bool rpc_session_is_terminating(RpcSession* session);
+
 void rpc_session_set_context(RpcSession* session, void* context);
 
 void rpc_session_set_send_bytes_callback(RpcSession* session, RpcSendBytesCallback callback);

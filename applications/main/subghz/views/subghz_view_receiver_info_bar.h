@@ -2,7 +2,7 @@
 
 #include <gui/view.h>
 
-#define SUBGHZ_RIB_MAX_BTN 3
+#define SUBGHZ_RIB_MAX_BTN 5
 
 typedef struct SubGhzReceiverInfoBar SubGhzReceiverInfoBar;
 
