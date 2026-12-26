@@ -42,6 +42,7 @@ struct LFRFIDWorker {
 
     ProtocolDict* protocols;
     LFRFIDProtocol protocol;
+    LFRFIDWriteTargetMask write_targets;
 };
 
 extern const LFRFIDWorkerModeType lfrfid_worker_modes[];

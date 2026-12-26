@@ -1,4 +1,6 @@
 #include "app.h"
+#include <furi_hal_gpio.h>
+#include <furi_hal_resources.h>
 #include "chameleon_protocol.h"
 #include "key_dictionary.h"
 #include "gpio_remap_compat.h"
@@ -199,15 +201,29 @@ static void app_load_config(App* app) {
         while(line != NULL) {
             char key[32] = {0};
             char value[64] = {0};
-            if(sscanf(line, "%31[^=]=%63s", key, value) == 2) {
-                if(strcmp(key, "mac") == 0) {
-                    furi_string_set(app->chameleon_mac, value);
-                } else if(strcmp(key, "service") == 0) {
-                    furi_string_set(app->gatt_service_uuid, value);
-                } else if(strcmp(key, "write_char") == 0) {
-                    furi_string_set(app->gatt_write_char_uuid, value);
-                } else if(strcmp(key, "notify_char") == 0) {
-                    furi_string_set(app->gatt_notify_char_uuid, value);
+            const char* eq = strchr(line, '=');
+            if(eq != NULL && (size_t)(eq - line) < sizeof(key)) {
+                size_t klen = (size_t)(eq - line);
+                memcpy(key, line, klen);
+                key[klen] = '\0';
+                const char* vp = eq + 1;
+                size_t vi = 0;
+                while(vp[vi] && vp[vi] != ' ' && vp[vi] != '\r' && vp[vi] != '\n' &&
+                      vi < sizeof(value) - 1) {
+                    value[vi] = vp[vi];
+                    vi++;
+                }
+                value[vi] = '\0';
+                if(key[0] != '\0' && value[0] != '\0') {
+                    if(strcmp(key, "mac") == 0) {
+                        furi_string_set(app->chameleon_mac, value);
+                    } else if(strcmp(key, "service") == 0) {
+                        furi_string_set(app->gatt_service_uuid, value);
+                    } else if(strcmp(key, "write_char") == 0) {
+                        furi_string_set(app->gatt_write_char_uuid, value);
+                    } else if(strcmp(key, "notify_char") == 0) {
+                        furi_string_set(app->gatt_notify_char_uuid, value);
+                    }
                 }
             }
             line = next_config_line(&cursor);
@@ -460,11 +476,23 @@ static void action_check_esp32(App* app) {
     view_dispatcher_switch_to_view(app->view_dispatcher, FoxChameleonViewMessage);
 }
 
+static void fox_esp32_hard_reset(void) {
+    furi_hal_gpio_init(&gpio_ext_pb2, GpioModeInput, GpioPullUp, GpioSpeedLow);
+    furi_hal_gpio_init(&gpio_ext_pc3, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
+    furi_hal_gpio_write(&gpio_ext_pc3, false);
+    furi_delay_ms(50);
+    furi_hal_gpio_write(&gpio_ext_pc3, true);
+    furi_delay_ms(600);
+    furi_hal_gpio_init_simple(&gpio_ext_pc3, GpioModeAnalog);
+    furi_hal_gpio_init_simple(&gpio_ext_pb2, GpioModeAnalog);
+}
+
 static void check_button_callback(GuiButtonType result, InputType type, void* context) {
     App* app = context;
     if(type != InputTypeShort) return;
 
     if(result == GuiButtonTypeCenter) {
+        fox_esp32_hard_reset();
         action_check_esp32(app);
     } else if(result == GuiButtonTypeLeft) {
         app->esp32_detected = true;
@@ -945,6 +973,10 @@ static void action_search_for_cu(App* app) {
 static void action_disconnect_ble(App* app) {
     action_disconnect_current_cu_if_any(app);
 
+    if(app->esp_at != NULL) {
+        esp_at_send(app->esp_at, "BLEDEINIT");
+        app_expect_ok(app, 3000);
+    }
     app->ble_initialized = false;
     render_main_menu(app);
 
@@ -983,8 +1015,8 @@ static void action_disconnect_and_quit(App* app) {
     app_log(app, "Fox Chameleon...");
 
     if(app->esp_at != NULL) {
-        if(app->ble_connected) {
-            esp_at_send(app->esp_at, "BLEDISC");
+        if(app->ble_initialized) {
+            esp_at_send(app->esp_at, "BLEDEINIT");
             app_expect_ok(app, 3000);
         }
         esp_at_free(app->esp_at);
@@ -1728,8 +1760,8 @@ static App* app_alloc(void) {
 
 static void app_free(App* app) {
     if(app->esp_at != NULL) {
-        if(app->ble_connected) {
-            esp_at_send(app->esp_at, "BLEDISC");
+        if(app->ble_initialized) {
+            esp_at_send(app->esp_at, "BLEDEINIT");
         }
         esp_at_free(app->esp_at);
     }

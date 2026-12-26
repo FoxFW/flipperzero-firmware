@@ -27,7 +27,6 @@ libs = env.BuildModules(
         "drivers",
         "fatfs",
         "flipper_format",
-	"ibutton",
 	"one_wire",
         "infrared",
         "subghz",

@@ -96,13 +96,29 @@ void http_post_url_submitted(App* app) {
     app_show_text_input(app, "Body", TextInputPurposeHttpPostBody);
 }
 
+static void json_escape(const char* in, char* out, size_t out_size) {
+    size_t o = 0;
+    for(size_t i = 0; in[i] != '\0' && o + 2 < out_size; i++) {
+        char c = in[i];
+        if(c == '"' || c == '\\') out[o++] = '\\';
+        out[o++] = c;
+    }
+    out[o] = '\0';
+}
+
 void http_post_body_submitted(App* app) {
     const char* url = furi_string_get_cstr(app->pending_http_url);
     const char* body = app->text_input_buffer;
 
-    char cmd[FOX_TEXT_INPUT_BUFFER_MAX * 2 + 48];
-    snprintf(cmd, sizeof(cmd), "[POST/HTTP]{\"url\":\"%s\",\"payload\":\"%s\"}", url, body);
-    esp_at_send(app->esp_at, cmd);
+    char url_esc[FOX_TEXT_INPUT_BUFFER_MAX * 2];
+    char body_esc[FOX_TEXT_INPUT_BUFFER_MAX * 2];
+    json_escape(url, url_esc, sizeof(url_esc));
+    json_escape(body, body_esc, sizeof(body_esc));
+
+    FuriString* cmd = furi_string_alloc_printf(
+        "[POST/HTTP]{\"url\":\"%s\",\"payload\":\"%s\"}", url_esc, body_esc);
+    esp_at_send(app->esp_at, furi_string_get_cstr(cmd));
+    furi_string_free(cmd);
 
     app_log(app, "POST %s...", url);
     app_render_log(app);

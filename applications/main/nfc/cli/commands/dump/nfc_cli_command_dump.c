@@ -16,6 +16,7 @@
 #include "protocols/slix/nfc_cli_dump_slix.h"
 #include "protocols/st25tb/nfc_cli_dump_st25tb.h"
 #include "protocols/felica/nfc_cli_dump_felica.h"
+#include "protocols/emv/nfc_cli_dump_emv.h"
 
 #include <datetime.h>
 #include <furi_hal_rtc.h>
@@ -37,6 +38,7 @@ static const char* nfc_cli_dump_error_names[NfcCliDumpErrorNum] = {
     [NfcCliDumpErrorAuthFailed] = "authentication failed",
     [NfcCliDumpErrorTimeout] = "timeout",
     [NfcCliDumpErrorFailedToRead] = "failed to read",
+    [NfcCliDumpErrorNotSupported] = "protocol not supported",
 };
 
 static NfcCliActionContext* nfc_cli_dump_alloc_ctx(Nfc* nfc) {
@@ -93,6 +95,7 @@ NfcGenericCallback protocol_poller_callbacks[NfcProtocolNum] = {
     [NfcProtocolMfDesfire] = nfc_cli_dump_poller_callback_mf_desfire,
     [NfcProtocolMfPlus] = nfc_cli_dump_poller_callback_mf_plus,
     [NfcProtocolSt25tb] = nfc_cli_dump_poller_callback_st25tb,
+    [NfcProtocolEmv] = nfc_cli_dump_poller_callback_emv,
 };
 
 static void nfc_cli_dump_generate_filename(FuriString* file_path) {
@@ -172,8 +175,10 @@ static bool nfc_cli_dump_card(NfcCliDumpContext* instance) {
         nfc_poller_start(instance->poller, callback, instance);
         FuriStatus status = furi_semaphore_acquire(instance->sem_done, instance->timeout);
 
-        if(status == FuriStatusErrorTimeout) instance->result = NfcCliDumpErrorTimeout;
+        if(status != FuriStatusOk) instance->result = NfcCliDumpErrorTimeout;
         nfc_poller_stop(instance->poller);
+    } else {
+        instance->result = NfcCliDumpErrorNotSupported;
     }
     nfc_poller_free(instance->poller);
 
@@ -197,6 +202,8 @@ static void nfc_cli_dump_execute(PipeSide* pipe, NfcCliActionContext* context) {
             const char* path = furi_string_get_cstr(instance->file_path);
             if(nfc_device_save(instance->nfc_device, path)) {
                 printf("Dump saved to \'%s\'\r\n", path);
+            } else {
+                printf(ANSI_FG_RED "Error: failed to save to \'%s\'\r\n" ANSI_RESET, path);
             }
         } else {
             printf(
@@ -219,6 +226,7 @@ static const NfcProtocolNameValuePair supported_protocols[] = {
     {.name = "des", .value = NfcProtocolMfDesfire},
     {.name = "slix", .value = NfcProtocolSlix},
     {.name = "st25", .value = NfcProtocolSt25tb},
+    {.name = "emv", .value = NfcProtocolEmv},
 };
 
 static bool nfc_cli_dump_parse_protocol(FuriString* value, void* output) {

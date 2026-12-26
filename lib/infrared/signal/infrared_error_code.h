@@ -33,6 +33,8 @@ typedef enum {
     InfraredErrorCodeSignalMessageUnableToWriteProtocol = 0x80001300,
     InfraredErrorCodeSignalMessageUnableToWriteAddress = 0x80001400,
     InfraredErrorCodeSignalMessageUnableToWriteCommand = 0x80001500,
+
+    InfraredErrorCodeSignalRawIsInvalid = 0x80001600,
 } InfraredErrorCode;
 
 #define INFRARED_ERROR_CODE_MASK  (0xFFFFFF00)

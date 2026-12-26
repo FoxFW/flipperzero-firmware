@@ -221,6 +221,7 @@ int32_t t5577_app(void* p) {
     }
 
     view_dispatcher_run(app->view_dispatcher);
+    scene_manager_stop(app->scene_manager);
 
     t5577_app_free(app);
 

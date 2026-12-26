@@ -169,7 +169,9 @@ bool iso14443_4_layer_decode_response(
                 bit_buffer_copy_right(output_data, block_data, 1);
         } else {
             if(!bit_buffer_starts_with_byte(block_data, instance->pcb_prev)) break;
-            bit_buffer_copy_right(output_data, block_data, 1);
+            if(bit_buffer_get_size_bytes(block_data) > 1) {
+                bit_buffer_copy_right(output_data, block_data, 1);
+            }
             ret = true;
         }
     } while(false);
@@ -192,7 +194,9 @@ Iso14443_4aError iso14443_4_layer_decode_response_pwt_ext(
         switch(block_type) {
         case ISO14443_4_BLOCK_PCB_I_:
             if(pcb_field == instance->pcb_prev) {
-                bit_buffer_copy_right(output_data, block_data, 1);
+                if(bit_buffer_get_size_bytes(block_data) > 1) {
+                    bit_buffer_copy_right(output_data, block_data, 1);
+                }
                 ret = Iso14443_4aErrorNone;
             } else {
 

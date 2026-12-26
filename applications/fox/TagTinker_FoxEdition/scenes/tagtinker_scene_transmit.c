@@ -22,6 +22,7 @@ typedef struct {
 } TxBmpInfo;
 
 #define TX_FULL_JOB_PIXEL_LIMIT 49152U
+#define TX_HEAP_RESERVE         4096U
 
 static uint16_t tx_pick_chunk_height(uint16_t width, uint16_t height, bool second_plane);
 
@@ -59,10 +60,16 @@ static bool tx_send_refresh(TagTinkerApp* app, const uint8_t plid[4]) {
     return tx_send_frame(app, frame, len, 20);
 }
 
+static bool tx_memory_fits(size_t total, size_t largest) {
+    return memmgr_get_free_heap() >= total + TX_HEAP_RESERVE &&
+           memmgr_heap_get_max_free_block() >= largest + TX_HEAP_RESERVE;
+}
+
 static bool tx_should_send_full_job(uint16_t width, uint16_t height, bool second_plane) {
     size_t pixel_count = (size_t)width * height;
-    if(second_plane) pixel_count *= 2U;
-    return pixel_count <= TX_FULL_JOB_PIXEL_LIMIT;
+    size_t planes_size = second_plane ? pixel_count * 2U : pixel_count;
+    return planes_size <= TX_FULL_JOB_PIXEL_LIMIT &&
+           tx_memory_fits(planes_size + planes_size / 8U, pixel_count);
 }
 
 static bool tx_send_image_start(
@@ -510,7 +517,7 @@ static bool tx_stream_bmp_image(TagTinkerApp* app) {
     uint32_t padded_bytes = (target_bits + 7U) / 8U;
     padded_bytes += (TAGTINKER_IMAGE_DATA_BYTES_PER_FRAME - (padded_bytes % TAGTINKER_IMAGE_DATA_BYTES_PER_FRAME)) % TAGTINKER_IMAGE_DATA_BYTES_PER_FRAME;
 
-    uint8_t* encoded = calloc(padded_bytes, 1);
+    uint8_t* encoded = tx_memory_fits(padded_bytes, padded_bytes) ? calloc(padded_bytes, 1) : NULL;
     if(!encoded) {
         tx_debug_log("RLE/RAW encode malloc fail");
         storage_file_close(file);
@@ -691,7 +698,7 @@ static void transmit_draw_cb(Canvas* canvas, void* _model) {
             }
         }
     } else {
-        canvas_draw_str_aligned(canvas, 64, 30, AlignCenter, AlignTop, "Flipped ;)");
+        canvas_draw_str_aligned(canvas, 64, 30, AlignCenter, AlignTop, model->ok ? "Flipped ;)" : "Not sent");
     }
 
     canvas_set_font(canvas, FontSecondary);
@@ -733,6 +740,7 @@ static bool transmit_input_cb(InputEvent* event, void* context) {
 
 void tagtinker_scene_transmit_on_enter(void* context) {
     TagTinkerApp* app = context;
+    tagtinker_wifi_stop(app);
 
     if(!app->transmit_view_allocated) {
         view_allocate_model(app->transmit_view, ViewModelTypeLockFree, sizeof(TxViewModel));

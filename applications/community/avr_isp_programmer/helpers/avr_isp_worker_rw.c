@@ -705,8 +705,8 @@ bool avr_isp_worker_rw_verification(
             ret = true;
         } while(false);
         avr_isp_end_pmode(instance->avr_isp);
-        furi_string_free(file_path_name);
     }
+    furi_string_free(file_path_name);
     return ret;
 }
 

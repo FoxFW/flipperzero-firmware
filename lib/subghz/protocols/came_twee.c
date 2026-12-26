@@ -20,8 +20,11 @@
         (dip & 0x0001 ? '1' : '0')
 
 #define CAME_TWEE_FRAME_PREFIX      0x3FFF72UL
-#define CAME_TWEE_FRAME_PREFIX_MASK 0x3FFFFFUL
+#define CAME_TWEE_FRAME_PREFIX_BITS 22
 #define CAME_TWEE_FRAME_PREFIX_SH   32
+#define CAME_TWEE_MIN_BITS          46
+#define CAME_TWEE_MAX_BITS          56
+#define CAME_TWEE_MAX_TRAIL_BITS    2
 
 static const SubGhzBlockConst subghz_protocol_came_twee_const = {
     .te_short = 500,
@@ -60,7 +63,7 @@ const SubGhzProtocolDecoder subghz_protocol_came_twee_decoder = {
     .feed = subghz_protocol_decoder_came_twee_feed,
     .reset = subghz_protocol_decoder_came_twee_reset,
 
-    .get_hash_data = subghz_protocol_decoder_common_get_hash_data,
+    .get_hash_data = subghz_protocol_decoder_came_twee_get_hash_data,
     .serialize = subghz_protocol_decoder_common_serialize,
     .deserialize = subghz_protocol_decoder_came_twee_deserialize,
     .get_string = subghz_protocol_decoder_common_get_string,
@@ -71,8 +74,9 @@ static const SubGhzEncoderExternal subghz_protocol_came_twee_encoder_ext = SUBGH
 const SubGhzProtocol subghz_protocol_came_twee = {
     .name = SUBGHZ_PROTOCOL_CAME_TWEE_NAME,
     .type = SubGhzProtocolTypeStatic,
-    .flag = SubGhzProtocolFlag_433 | SubGhzProtocolFlag_AM | SubGhzProtocolFlag_Decodable |
-            SubGhzProtocolFlag_Load | SubGhzProtocolFlag_Save | SubGhzProtocolFlag_Send,
+    .flag = SubGhzProtocolFlag_433 | SubGhzProtocolFlag_AM | SubGhzProtocolFlag_FM |
+            SubGhzProtocolFlag_Decodable | SubGhzProtocolFlag_Load | SubGhzProtocolFlag_Save |
+            SubGhzProtocolFlag_Send,
 
     .decoder = &subghz_protocol_came_twee_decoder,
     .encoder = &subghz_protocol_came_twee_encoder_ext.vtable,
@@ -87,109 +91,128 @@ void* subghz_protocol_decoder_came_twee_alloc(SubGhzEnvironment* environment) {
 void subghz_protocol_decoder_came_twee_reset(void* context) {
     furi_assert(context);
     SubGhzProtocolDecoderCameTwee* instance = context;
-    instance->decoder.parser_step = CameTweeDecoderStepReset;
-    manchester_advance(
-        instance->manchester_saved_state,
-        ManchesterEventReset,
-        &instance->manchester_saved_state,
-        NULL);
+    instance->decoder.parser_step = CameTweeDecoderStepDecoderData;
+    instance->decoder.decode_data = 0;
+    instance->decoder.decode_count_bit = 0;
+    instance->manchester_saved_state = ManchesterStateStart0;
+}
+
+static uint32_t subghz_protocol_came_twee_get_serial(uint32_t parcel) {
+    const uint32_t cnt_parcel = parcel & 0xFU;
+    const uint32_t magic = (cnt_parcel == 0xFU) ? 0xFFFFFFFFUL :
+                                                  (0x0E0E0E00UL + cnt_parcel * 0x0F0F0F11UL);
+    return parcel ^ magic;
+}
+
+static void
+    subghz_protocol_decoder_came_twee_check_frame(SubGhzProtocolDecoderCameTwee* instance) {
+    for(uint8_t trail = 0; trail <= CAME_TWEE_MAX_TRAIL_BITS; trail++) {
+        if(instance->decoder.decode_count_bit < (CAME_TWEE_MIN_BITS + trail)) {
+            break;
+        }
+        const uint8_t bits = instance->decoder.decode_count_bit - trail;
+        if(bits > CAME_TWEE_MAX_BITS) {
+            continue;
+        }
+        const uint64_t shifted = instance->decoder.decode_data >> trail;
+        uint8_t prefix_bits = bits - CAME_TWEE_FRAME_PREFIX_SH;
+        if(prefix_bits > CAME_TWEE_FRAME_PREFIX_BITS) {
+            prefix_bits = CAME_TWEE_FRAME_PREFIX_BITS;
+        }
+        const uint32_t prefix_mask = (1UL << prefix_bits) - 1UL;
+        if(((shifted >> CAME_TWEE_FRAME_PREFIX_SH) & prefix_mask) ==
+           (CAME_TWEE_FRAME_PREFIX & prefix_mask)) {
+            const uint32_t lo = (uint32_t)(shifted & 0xFFFFFFFFULL);
+            const uint32_t serial = subghz_protocol_came_twee_get_serial(lo);
+            if((serial >> 28) != 0U) {
+                continue;
+            }
+            instance->generic.data =
+                ((uint64_t)CAME_TWEE_FRAME_PREFIX << CAME_TWEE_FRAME_PREFIX_SH) | lo;
+            instance->generic.data_count_bit =
+                subghz_protocol_came_twee_const.min_count_bit_for_found;
+
+            if(instance->base.callback) {
+                instance->base.callback(&instance->base, instance->base.context);
+            }
+            return;
+        }
+    }
 }
 
 void subghz_protocol_decoder_came_twee_feed(void* context, bool level, uint32_t duration) {
     furi_assert(context);
     SubGhzProtocolDecoderCameTwee* instance = context;
-    ManchesterEvent event = ManchesterEventReset;
-    switch(instance->decoder.parser_step) {
-    case CameTweeDecoderStepReset:
-        if((!level) && (DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long * 51) <
-                        subghz_protocol_came_twee_const.te_delta * 20)) {
+    if(instance->decoder.parser_step == CameTweeDecoderStepReset) {
+        subghz_protocol_decoder_came_twee_reset(instance);
+    }
 
-            instance->decoder.parser_step = CameTweeDecoderStepDecoderData;
+    ManchesterEvent event = ManchesterEventReset;
+    if(!level) {
+        if(DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_short) <=
+           subghz_protocol_came_twee_const.te_delta) {
+            event = ManchesterEventShortLow;
+        } else if(
+            DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long) <=
+            subghz_protocol_came_twee_const.te_delta) {
+            event = ManchesterEventLongLow;
+        } else {
+            subghz_protocol_decoder_came_twee_check_frame(instance);
             instance->decoder.decode_data = 0;
             instance->decoder.decode_count_bit = 0;
-            manchester_advance(
-                instance->manchester_saved_state,
-                ManchesterEventLongLow,
-                &instance->manchester_saved_state,
-                NULL);
-            manchester_advance(
-                instance->manchester_saved_state,
-                ManchesterEventLongHigh,
-                &instance->manchester_saved_state,
-                NULL);
-            manchester_advance(
-                instance->manchester_saved_state,
-                ManchesterEventShortLow,
-                &instance->manchester_saved_state,
-                NULL);
+            instance->manchester_saved_state = ManchesterStateStart0;
+            return;
         }
-        break;
-    case CameTweeDecoderStepDecoderData:
-        if(!level) {
-            if(DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_short) <
-               subghz_protocol_came_twee_const.te_delta) {
-                event = ManchesterEventShortLow;
-            } else if(
-                DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long) <
-                subghz_protocol_came_twee_const.te_delta) {
-                event = ManchesterEventLongLow;
-            } else if(
-                duration >= ((uint32_t)subghz_protocol_came_twee_const.te_long * 2 +
-                             subghz_protocol_came_twee_const.te_delta)) {
-                if((instance->decoder.decode_count_bit ==
-                    subghz_protocol_came_twee_const.min_count_bit_for_found) &&
-                   (((instance->decoder.decode_data >> CAME_TWEE_FRAME_PREFIX_SH) &
-                     CAME_TWEE_FRAME_PREFIX_MASK) == CAME_TWEE_FRAME_PREFIX)) {
-                    instance->generic.data = instance->decoder.decode_data;
-                    instance->generic.data_count_bit = instance->decoder.decode_count_bit;
-
-                    if(instance->base.callback)
-                        instance->base.callback(&instance->base, instance->base.context);
-                }
+    } else {
+        if(DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_short) <=
+           subghz_protocol_came_twee_const.te_delta) {
+            event = ManchesterEventShortHigh;
+        } else if(
+            DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long) <=
+            subghz_protocol_came_twee_const.te_delta) {
+            event = ManchesterEventLongHigh;
+        } else {
+            subghz_protocol_decoder_came_twee_check_frame(instance);
+            if(duration > (uint32_t)(subghz_protocol_came_twee_const.te_long +
+                                     subghz_protocol_came_twee_const.te_delta)) {
+                instance->decoder.decode_data = 1;
+                instance->decoder.decode_count_bit = 1;
+                instance->manchester_saved_state = ManchesterStateMid0;
+            } else {
                 instance->decoder.decode_data = 0;
                 instance->decoder.decode_count_bit = 0;
-                manchester_advance(
-                    instance->manchester_saved_state,
-                    ManchesterEventLongLow,
-                    &instance->manchester_saved_state,
-                    NULL);
-                manchester_advance(
-                    instance->manchester_saved_state,
-                    ManchesterEventLongHigh,
-                    &instance->manchester_saved_state,
-                    NULL);
-                manchester_advance(
-                    instance->manchester_saved_state,
-                    ManchesterEventShortLow,
-                    &instance->manchester_saved_state,
-                    NULL);
-            } else {
-                instance->decoder.parser_step = CameTweeDecoderStepReset;
+                instance->manchester_saved_state = ManchesterStateStart0;
             }
-        } else {
-            if(DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_short) <
-               subghz_protocol_came_twee_const.te_delta) {
-                event = ManchesterEventShortHigh;
-            } else if(
-                DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long) <
-                subghz_protocol_came_twee_const.te_delta) {
-                event = ManchesterEventLongHigh;
-            } else {
-                instance->decoder.parser_step = CameTweeDecoderStepReset;
-            }
+            return;
         }
-        if(event != ManchesterEventReset) {
-            bool data;
-            bool data_ok = manchester_advance(
-                instance->manchester_saved_state, event, &instance->manchester_saved_state, &data);
-
-            if(data_ok) {
-                instance->decoder.decode_data = (instance->decoder.decode_data << 1) | !data;
-                instance->decoder.decode_count_bit++;
-            }
-        }
-        break;
     }
+
+    bool data;
+    if(manchester_advance(
+           instance->manchester_saved_state, event, &instance->manchester_saved_state, &data)) {
+        instance->decoder.decode_data = (instance->decoder.decode_data << 1) | !data;
+        if(instance->decoder.decode_count_bit < 64) {
+            instance->decoder.decode_count_bit++;
+        }
+    } else if(instance->manchester_saved_state == ManchesterStateMid1) {
+        subghz_protocol_decoder_came_twee_check_frame(instance);
+        if(level) {
+            instance->decoder.decode_data = 1;
+            instance->decoder.decode_count_bit = 1;
+            instance->manchester_saved_state = ManchesterStateMid0;
+        } else {
+            instance->decoder.decode_data = 0;
+            instance->decoder.decode_count_bit = 0;
+            instance->manchester_saved_state = ManchesterStateStart0;
+        }
+    }
+}
+
+uint8_t subghz_protocol_decoder_came_twee_get_hash_data(void* context) {
+    furi_assert(context);
+    SubGhzProtocolDecoderCameTwee* instance = context;
+    const uint32_t serial = subghz_protocol_came_twee_get_serial((uint32_t)instance->generic.data);
+    return (uint8_t)((serial * 2654435761UL) >> 24);
 }
 
 SubGhzProtocolStatus
@@ -201,4 +224,3 @@ SubGhzProtocolStatus
         flipper_format,
         subghz_protocol_came_twee_const.min_count_bit_for_found);
 }
-

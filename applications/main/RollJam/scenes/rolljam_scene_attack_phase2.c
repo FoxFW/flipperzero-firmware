@@ -5,6 +5,8 @@
 static void phase2_timer_callback(void* context) {
     RollJamApp* app = context;
 
+    if(app->raw_capture_active) rolljam_capture_rssi_sample();
+
     if(app->signal_second.size >= 20 &&
        rolljam_signal_is_valid(&app->signal_second)) {
         view_dispatcher_send_custom_event(
@@ -46,7 +48,7 @@ void rolljam_scene_attack_phase2_on_enter(void* context) {
 
     FuriTimer* timer = furi_timer_alloc(
         phase2_timer_callback, FuriTimerTypePeriodic, app);
-    furi_timer_start(timer, 300);
+    furi_timer_start(timer, 100);
 
     scene_manager_set_scene_state(
         app->scene_manager, RollJamSceneAttackPhase2, (uint32_t)timer);

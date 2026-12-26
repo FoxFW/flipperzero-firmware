@@ -17,6 +17,7 @@
 
 #define BIN_RAW_BUF_RAW_SIZE  2048
 #define BIN_RAW_BUF_DATA_SIZE 512
+#define BIN_RAW_UPLOAD_SIZE   (BIN_RAW_BUF_DATA_SIZE * 5)
 
 #define BIN_RAW_THRESHOLD_RSSI     -85.0f
 #define BIN_RAW_DELTA_RSSI         7.0f
@@ -145,9 +146,9 @@ void* subghz_protocol_encoder_bin_raw_alloc(SubGhzEnvironment* environment) {
     instance->generic.protocol_name = instance->base.protocol->name;
 
     instance->encoder.repeat = 3;
-    instance->encoder.size_upload = BIN_RAW_BUF_DATA_SIZE * 5;
-    instance->encoder.upload = malloc(instance->encoder.size_upload * sizeof(LevelDuration));
-    instance->data = malloc(instance->encoder.size_upload * sizeof(uint8_t));
+    instance->encoder.size_upload = BIN_RAW_UPLOAD_SIZE;
+    instance->encoder.upload = malloc(BIN_RAW_UPLOAD_SIZE * sizeof(LevelDuration));
+    instance->data = malloc(BIN_RAW_UPLOAD_SIZE * sizeof(uint8_t));
     memset(instance->data_markup, 0x00, BIN_RAW_MAX_MARKUP_COUNT * sizeof(BinRAW_Markup));
     instance->encoder.is_running = false;
     return instance;
@@ -202,11 +203,24 @@ static bool subghz_protocol_encoder_bin_raw_get_upload(SubGhzProtocolEncoderBinR
     bin_raw_debug_tag(
         TAG, "Maximum levels encoded in upload %zu\r\n", instance->encoder.size_upload);
 #endif
+    size_t level_count = 1;
+    for(uint16_t y = 1; y < ind; y++) {
+        if(subghz_protocol_blocks_get_bit_array(instance->data, y) !=
+           subghz_protocol_blocks_get_bit_array(instance->data, y - 1)) {
+            level_count++;
+        }
+    }
+    if(level_count > BIN_RAW_UPLOAD_SIZE) {
+        FURI_LOG_E(TAG, "Signal does not fit the upload buffer");
+        return false;
+    }
+
+    instance->encoder.front = 0;
     instance->encoder.size_upload = subghz_protocol_blocks_get_upload_from_bit_array(
         instance->data,
         ind,
         instance->encoder.upload,
-        instance->encoder.size_upload,
+        BIN_RAW_UPLOAD_SIZE,
         instance->te,
         SubGhzProtocolBlockAlignBitLeft);
 
@@ -327,6 +341,7 @@ SubGhzProtocolStatus
 static bool subghz_protocol_decoder_bin_raw_ensure_buffers(SubGhzProtocolDecoderBinRAW* instance) {
     if(instance->data_raw && instance->data) return true;
     if(memmgr_get_free_heap() < BIN_RAW_ALLOC_MIN_FREE_HEAP) return false;
+    if(memmgr_heap_get_max_free_block() < BIN_RAW_BUF_BYTES) return false;
     if(!instance->data_raw) instance->data_raw = malloc(BIN_RAW_BUF_RAW_SIZE * sizeof(int32_t));
     if(!instance->data) instance->data = malloc(BIN_RAW_BUF_RAW_SIZE * sizeof(uint8_t));
     return true;

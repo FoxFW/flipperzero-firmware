@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mf_ultralight_listener.h"
+#include "mf_ultralight_aes.h"
 #include <lib/nfc/protocols/iso14443_3a/iso14443_3a_listener.h>
 #include <nfc/protocols/nfc_generic_event.h>
 
@@ -71,6 +72,9 @@ struct MfUltralightListener {
     mbedtls_des3_context des_context;
     uint8_t rndB[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE];
     uint8_t encB[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE];
+    uint8_t aes_rnd_b[MF_ULTRALIGHT_AES_BLOCK_SIZE];
+    MfUltralightAesKeyType aes_key_type;
+    MfUltralightAesSession aes_session;
     void* context;
 };
 
@@ -131,6 +135,12 @@ bool mf_ultralight_common_check_access(
     const MfUltralightListener* instance,
     const uint16_t start_page,
     const MfUltralightListenerAccessType access_type);
+
+bool mf_ultralight_aes_check_access(
+    const MfUltralightData* data,
+    const uint16_t start_page,
+    const MfUltralightListenerAccessType access_type,
+    const MfUltralightListenerAuthState auth_state);
 
 bool mf_ultralight_c_check_access(
     const MfUltralightData* data,

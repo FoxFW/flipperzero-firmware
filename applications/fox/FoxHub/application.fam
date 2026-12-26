@@ -1,6 +1,6 @@
 App(
     appid="foxhub",
-    name="FoxHub",
+    name="FoxHUB",
     apptype=FlipperAppType.MENUEXTERNAL,
 
     icon="I_fox_generic_14x14",
@@ -11,5 +11,5 @@ App(
     fap_author="FoxFW",
     fap_icon="icon.png",
     fap_icon_assets="images",
-    fap_description="FoxHub - talks to an ESP32 running Fox ESP32 Firmware (WiFi/BLE/HTTP/scripting toolkit)",
+    fap_description="FoxHUB - talks to an ESP32 running Fox ESP32 Firmware (WiFi/BLE/HTTP/scripting toolkit)",
 )

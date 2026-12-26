@@ -51,5 +51,4 @@ typedef struct {
     bool launch_requested;
     uint32_t launch_freq;
     uint8_t launch_preset;
-    char launch_mode;
 } FmhApp;

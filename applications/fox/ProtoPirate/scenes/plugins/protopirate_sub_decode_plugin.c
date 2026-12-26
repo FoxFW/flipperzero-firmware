@@ -263,9 +263,10 @@ static void protopirate_sub_decode_receiver_callback(
         ctx->signal_count++;
         FURI_LOG_I(TAG, "Added signal %u to history", ctx->signal_count);
         notification_message(app->notifications, &sequence_semi_success);
-
-        view_dispatcher_send_custom_event(
-            app->view_dispatcher, ProtoPirateCustomEventSubDecodeUpdate);
+        // No custom event from here: this runs inside subghz_receiver_decode() on the
+        // view_dispatcher thread, so posting to its 16-deep event queue self-deadlocks once a
+        // batch decodes more signals than the queue holds (the SubDecode OOM/freeze with BT or
+        // CLI active). The DecodeStateDecodingRaw tick refreshes the statusbar every batch.
     }
 }
 

@@ -14,11 +14,8 @@ typedef enum {
     FoxDownloaderViewMenu,
     FoxDownloaderViewMessage,
     FoxDownloaderViewTerminal,
-    FoxDownloaderViewNetworkList,
     FoxDownloaderViewTextInput,
-    FoxDownloaderViewStationList,
     FoxDownloaderViewConnectSettings,
-    FoxDownloaderViewSavedWifiList,
     FoxDownloaderViewDownloadFound,
     FoxDownloaderViewDownloadProgress,
     FoxDownloaderViewDownloadSettings,
@@ -31,16 +28,10 @@ typedef enum {
 
 typedef enum {
     MenuContextMain,
-    MenuContextWifi,
-    MenuContextWifiConnection,
-    MenuContextWifiRecon,
-    MenuContextWifiAttacks,
-    MenuContextWifiSavedAction,
     MenuContextCatalog,
 } MenuContext;
 
 typedef enum {
-    MenuMainWifi,
     MenuMainCatalog,
     MenuMainMyApps,
     MenuMainGithub,
@@ -52,40 +43,10 @@ typedef enum {
 
 typedef enum {
     TextInputPurposeNone,
-    TextInputPurposePassword,
-    TextInputPurposeBeaconSsids,
     TextInputPurposeTerminalCommand,
-    TextInputPurposeSavedWifiEditPassword,
     TextInputPurposeHttpDownloadUrl,
     TextInputPurposeGithubRepo,
 } TextInputPurpose;
-
-#define FOX_WIFI_NETWORK_MAX 24
-#define FOX_WIFI_SSID_MAX    33
-
-typedef struct {
-    char ssid[FOX_WIFI_SSID_MAX];
-    int rssi;
-    bool secure;
-    bool saved;
-    int scan_index;
-} FoxWifiNetwork;
-
-#define FOX_SAVED_WIFI_MAX 8
-#define FOX_WIFI_PASS_MAX  64
-
-typedef struct {
-    char ssid[FOX_WIFI_SSID_MAX];
-    char password[FOX_WIFI_PASS_MAX];
-} FoxSavedWifi;
-
-#define FOX_STATION_MAX     16
-#define FOX_STATION_MAC_MAX 18
-
-typedef struct {
-    char mac[FOX_STATION_MAC_MAX];
-    int rssi;
-} FoxStation;
 
 #define FOX_TEXT_INPUT_BUFFER_MAX 320
 
@@ -177,7 +138,6 @@ typedef struct {
     size_t baud_option_index;
 
     bool esp32_detected;
-    bool launch_wifi_connection;
     FoxDownloaderView current_view;
 
     bool message_view_detecting;
@@ -186,6 +146,7 @@ typedef struct {
     bool     message_view_serial_retrying;
     bool     message_view_serial_retry_failed;
     bool     message_view_portal_running;
+    bool     message_view_wifi_not_connected;
     uint8_t  serial_busy_countdown;
     FuriTimer* serial_busy_timer;
     FuriTimer* serial_retry_timer;
@@ -194,28 +155,11 @@ typedef struct {
     MenuContext menu_context;
     MenuContext menu_return_context;
 
-    bool wifi_menu_connected;
     uint32_t main_menu_selected;
 
     FuriString* log;
     View* terminal_view;
     size_t terminal_scroll;
-
-    View* network_list_view;
-    FoxWifiNetwork networks[FOX_WIFI_NETWORK_MAX];
-    size_t network_count;
-    size_t network_selected;
-    size_t network_scroll;
-    bool network_list_for_connect;
-    FuriString* pending_ssid;
-
-    View* station_list_view;
-    FoxStation stations[FOX_STATION_MAX];
-    size_t station_count;
-    size_t station_selected;
-    size_t station_scroll;
-    bool has_target_station;
-    char target_station_mac[FOX_STATION_MAC_MAX];
 
     TextInputPurpose text_input_purpose;
     char text_input_buffer[FOX_TEXT_INPUT_BUFFER_MAX];
@@ -224,12 +168,6 @@ typedef struct {
 
     View* connect_settings_view;
     uint8_t connect_settings_selected;
-
-    View* saved_wifi_list_view;
-    FoxSavedWifi saved_wifi[FOX_SAVED_WIFI_MAX];
-    size_t saved_wifi_count;
-    size_t saved_wifi_selected;
-    size_t saved_wifi_scroll;
 
     DownloaderSettings download_settings;
     uint8_t download_settings_selected;

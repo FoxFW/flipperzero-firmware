@@ -64,10 +64,10 @@ static const uint8_t hid_report_desc[] = {
         HID_REPORT_COUNT(HID_KB_MAX_KEYS),
         HID_REPORT_SIZE(8),
         HID_LOGICAL_MINIMUM(0),
-        HID_LOGICAL_MAXIMUM(101),
+        HID_RI_LOGICAL_MAXIMUM(16, 255),
         HID_USAGE_PAGE(HID_DESKTOP_KEYPAD),
         HID_USAGE_MINIMUM(0),
-        HID_USAGE_MAXIMUM(101),
+        HID_RI_USAGE_MAXIMUM(16, 255),
 
         HID_INPUT(HID_IOF_DATA | HID_IOF_ARRAY | HID_IOF_ABSOLUTE),
     HID_END_COLLECTION,
@@ -379,10 +379,13 @@ static void* hid_set_string_descr(char* str) {
     return dev_str_desc;
 }
 
+void furi_hal_usb_hid_init(void) {
+    hid_semaphore = furi_semaphore_alloc(1, 1);
+}
+
 static void hid_init(usbd_device* dev, FuriHalUsbInterface* intf, void* ctx) {
     UNUSED(intf);
     FuriHalUsbHidConfig* cfg = (FuriHalUsbHidConfig*)ctx;
-    if(hid_semaphore == NULL) hid_semaphore = furi_semaphore_alloc(1, 1);
     usb_dev = dev;
     hid_report.keyboard.report_id = ReportIdKeyboard;
     hid_report.mouse.report_id = ReportIdMouse;

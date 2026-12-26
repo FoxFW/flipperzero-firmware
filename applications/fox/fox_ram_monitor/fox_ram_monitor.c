@@ -4,6 +4,7 @@
 #include <input/input.h>
 #include <storage/storage.h>
 #include <cli/cli_vcp.h>
+#include "heap_leftovers.h"
 
 typedef enum {
     RamMonitorFooterDefault,
@@ -21,9 +22,19 @@ typedef struct {
     FuriHalUsbInterface* saved_usb;
 } RamMonitorApp;
 
+typedef struct {
+    File* file;
+    HeapLeftovers leftovers;
+} HeapMapWriter;
+
+static void fox_ram_monitor_file_write(void* context, const char* data, size_t length) {
+    storage_file_write(context, data, length);
+}
+
 static void fox_ram_monitor_heap_map_write_callback(void* context, const char* data, size_t length) {
-    File* file = context;
-    storage_file_write(file, data, length);
+    HeapMapWriter* writer = context;
+    fox_ram_monitor_file_write(writer->file, data, length);
+    heap_leftovers_parse_line(&writer->leftovers, data, length);
 }
 
 static bool fox_ram_monitor_save_heap_map(void) {
@@ -41,8 +52,12 @@ static bool fox_ram_monitor_save_heap_map(void) {
     File* file = storage_file_alloc(storage);
     bool opened = storage_file_open(file, path, FSAM_WRITE, FSOM_OPEN_APPEND);
     if(opened) {
+        static HeapMapWriter writer;
+        writer.file = file;
+        writer.leftovers.count = 0;
         memmgr_heap_write_fragmentation_map(
-            fox_ram_monitor_heap_map_write_callback, file, "ram_monitor_button");
+            fox_ram_monitor_heap_map_write_callback, &writer, "ram_monitor_button");
+        heap_leftovers_write(&writer.leftovers, fox_ram_monitor_file_write, file);
     }
     storage_file_close(file);
     storage_file_free(file);

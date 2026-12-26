@@ -4,6 +4,8 @@
 #include <toolbox/path.h>
 
 
+#define TAG "IButtonSaveName"
+
 static void ibutton_scene_save_name_text_input_callback(void* context) {
     iButton* ibutton = context;
     view_dispatcher_send_custom_event(ibutton->view_dispatcher, iButtonCustomEventTextEditResult);
@@ -45,11 +47,7 @@ bool ibutton_scene_save_name_on_event(void* context, SceneManagerEvent event) {
     if(event.type == SceneManagerEventTypeCustom) {
         consumed = true;
         if(event.event == iButtonCustomEventTextEditResult) {
-            if(!is_new_file) {
-                Storage* storage = furi_record_open(RECORD_STORAGE);
-                storage_simply_remove(storage, furi_string_get_cstr(ibutton->file_path));
-                furi_record_close(RECORD_STORAGE);
-            }
+            FuriString* replaced_path = furi_string_alloc_set(ibutton->file_path);
 
             furi_string_printf(
                 ibutton->file_path,
@@ -58,7 +56,25 @@ bool ibutton_scene_save_name_on_event(void* context, SceneManagerEvent event) {
                 ibutton->key_name,
                 IBUTTON_APP_FILENAME_EXTENSION);
 
-            if(ibutton_save_key(ibutton)) {
+            const bool saved = ibutton_save_key(ibutton);
+            if(saved) {
+                if(!is_new_file) {
+                    Storage* storage = furi_record_open(RECORD_STORAGE);
+                    if(!storage_common_equivalent_path(
+                           storage,
+                           furi_string_get_cstr(replaced_path),
+                           furi_string_get_cstr(ibutton->file_path)) &&
+                       !storage_simply_remove(storage, furi_string_get_cstr(replaced_path))) {
+                        FURI_LOG_E(TAG, "Failed to remove replaced key file");
+                    }
+                    furi_record_close(RECORD_STORAGE);
+                }
+            } else {
+                furi_string_set(ibutton->file_path, replaced_path);
+            }
+            furi_string_free(replaced_path);
+
+            if(saved) {
                 scene_manager_next_scene(ibutton->scene_manager, iButtonSceneSaveSuccess);
 
             } else {

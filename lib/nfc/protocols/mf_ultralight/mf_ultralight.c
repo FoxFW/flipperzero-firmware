@@ -8,6 +8,7 @@
 #define MF_ULTRALIGHT_FORMAT_VERSION_KEY  "Data format version"
 #define MF_ULTRALIGHT_TYPE_KEY            MF_ULTRALIGHT_PROTOCOL_NAME " type"
 #define MF_ULTRALIGHT_SIGNATURE_KEY       "Signature"
+#define MF_ULTRALIGHT_AES_SIGNATURE_KEY   "AES signature"
 #define MF_ULTRALIGHT_MIFARE_VERSION_KEY  "Mifare version"
 #define MF_ULTRALIGHT_COUNTER_KEY         "Counter"
 #define MF_ULTRALIGHT_TEARING_KEY         "Tearing"
@@ -150,6 +151,15 @@ static const MfUltralightFeatures mf_ultralight_features[MfUltralightTypeNum] = 
                 MfUltralightFeatureSupportSectorSelect | MfUltralightFeatureSupportFastWrite |
                 MfUltralightFeatureSupportDynamicLock,
         },
+    [MfUltralightTypeUltralightAES] =
+        {
+            .device_name = "Mifare Ultralight AES",
+            .total_pages = 60,
+            .config_page = 0,
+            .feature_set =
+                MfUltralightFeatureSupportReadVersion | MfUltralightFeatureSupportAuthenticate |
+                MfUltralightFeatureSupportReadCounter | MfUltralightFeatureSupportIncCounter,
+        },
 };
 
 const NfcDeviceBase nfc_device_mf_ultralight = {
@@ -185,6 +195,7 @@ void mf_ultralight_reset(MfUltralightData* data) {
     furi_check(data);
 
     iso14443_3a_reset(data->iso14443_3a_data);
+    data->aes_signature_present = false;
 }
 
 void mf_ultralight_copy(MfUltralightData* data, const MfUltralightData* other) {
@@ -209,6 +220,8 @@ void mf_ultralight_copy(MfUltralightData* data, const MfUltralightData* other) {
     data->pages_read = other->pages_read;
     data->pages_total = other->pages_total;
     data->auth_attempts = other->auth_attempts;
+    data->aes_signature_present = other->aes_signature_present;
+    memcpy(data->aes_signature, other->aes_signature, sizeof(data->aes_signature));
 }
 
 static const char*
@@ -326,6 +339,12 @@ bool mf_ultralight_load(MfUltralightData* data, FlipperFormat* ff, uint32_t vers
             data->auth_attempts = 0;
         }
 
+        data->aes_signature_present = flipper_format_read_hex(
+            ff,
+            MF_ULTRALIGHT_AES_SIGNATURE_KEY,
+            data->aes_signature,
+            sizeof(data->aes_signature));
+
         parsed = true;
     } while(false);
 
@@ -405,6 +424,14 @@ bool mf_ultralight_save(const MfUltralightData* data, FlipperFormat* ff) {
                ff, MF_ULTRALIGHT_FAILED_ATTEMPTS_KEY, &data->auth_attempts, 1))
             break;
 
+        if(data->aes_signature_present &&
+           !flipper_format_write_hex(
+               ff,
+               MF_ULTRALIGHT_AES_SIGNATURE_KEY,
+               data->aes_signature,
+               sizeof(data->aes_signature)))
+            break;
+
         saved = true;
     } while(false);
 
@@ -429,6 +456,10 @@ bool mf_ultralight_is_equal(const MfUltralightData* data, const MfUltralightData
 
         if(memcmp(&data->version, &other->version, sizeof(data->version)) != 0) break;
         if(memcmp(&data->signature, &other->signature, sizeof(data->signature)) != 0) break;
+        if(data->aes_signature_present != other->aes_signature_present) break;
+        if(data->aes_signature_present &&
+           memcmp(data->aes_signature, other->aes_signature, sizeof(data->aes_signature)) != 0)
+            break;
 
         for(size_t i = 0; i < COUNT_OF(data->counter); i++) {
             if(memcmp(&data->counter[i], &other->counter[i], sizeof(data->counter[i])) != 0) {
@@ -510,7 +541,8 @@ MfUltralightType mf_ultralight_get_type_by_version(MfUltralightVersion* version)
     } else if(version->storage_size == 0x0E) {
         type = MfUltralightTypeUL21;
     } else if(version->storage_size == 0x0F) {
-        type = MfUltralightTypeNTAG213;
+        type = ((version->prod_type & 0x0F) == 0x03) ? MfUltralightTypeUltralightAES :
+                                                       MfUltralightTypeNTAG213;
     } else if(version->storage_size == 0x11) {
         type = MfUltralightTypeNTAG215;
     } else if(version->prod_subtype == 5 && version->prod_ver_major == 2) {
@@ -549,10 +581,8 @@ uint32_t mf_ultralight_get_feature_support_set(MfUltralightType type) {
 bool mf_ultralight_detect_protocol(const Iso14443_3aData* iso14443_3a_data) {
     furi_check(iso14443_3a_data);
 
-    bool mfu_detected = (iso14443_3a_data->atqa[0] == 0x44) &&
-                        (iso14443_3a_data->atqa[1] == 0x00) && (iso14443_3a_data->sak == 0x00);
-
-    return mfu_detected;
+    return (iso14443_3a_data->atqa[0] == 0x44) &&
+           (iso14443_3a_data->atqa[1] == 0x00) && (iso14443_3a_data->sak == 0x00);
 }
 
 uint16_t mf_ultralight_get_config_page_num(MfUltralightType type) {
@@ -567,7 +597,7 @@ uint8_t mf_ultralight_get_write_end_page(MfUltralightType type) {
         type == MfUltralightTypeUL11 || type == MfUltralightTypeUL21 ||
         type == MfUltralightTypeNTAG213 || type == MfUltralightTypeNTAG215 ||
         type == MfUltralightTypeNTAG216 || type == MfUltralightTypeOrigin ||
-        type == MfUltralightTypeMfulC);
+        type == MfUltralightTypeMfulC || type == MfUltralightTypeUltralightAES);
 
     uint8_t end_page = mf_ultralight_get_config_page_num(type);
     if(type == MfUltralightTypeNTAG213 || type == MfUltralightTypeNTAG215 ||
@@ -576,6 +606,8 @@ uint8_t mf_ultralight_get_write_end_page(MfUltralightType type) {
     } else if(type == MfUltralightTypeOrigin || type == MfUltralightTypeMfulC) {
 
         end_page = mf_ultralight_features[type].total_pages;
+    } else if(type == MfUltralightTypeUltralightAES) {
+        end_page = MF_ULTRALIGHT_AES_USER_PAGES_END;
     }
 
     return end_page;
@@ -620,8 +652,7 @@ bool mf_ultralight_is_all_data_read(const MfUltralightData* data) {
 
     if(data->pages_read == data->pages_total) {
         uint32_t feature_set = mf_ultralight_get_feature_support_set(data->type);
-        if((data->type == MfUltralightTypeMfulC) &&
-           mf_ultralight_support_feature(feature_set, MfUltralightFeatureSupportAuthenticate)) {
+        if(mf_ultralight_support_feature(feature_set, MfUltralightFeatureSupportAuthenticate)) {
             all_read = true;
         } else if(!mf_ultralight_support_feature(
                       feature_set, MfUltralightFeatureSupportPasswordAuth)) {

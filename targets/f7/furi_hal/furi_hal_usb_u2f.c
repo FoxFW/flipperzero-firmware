@@ -185,12 +185,13 @@ FuriHalUsbInterface usb_hid_u2f = {
     .cfg_descr = (void*)&hid_u2f_cfg_desc,
 };
 
+void furi_hal_usb_u2f_init(void) {
+    hid_u2f_semaphore = furi_semaphore_alloc(1, 1);
+}
+
 static void hid_u2f_init(usbd_device* dev, FuriHalUsbInterface* intf, void* ctx) {
     UNUSED(intf);
     UNUSED(ctx);
-    if(hid_u2f_semaphore == NULL) {
-        hid_u2f_semaphore = furi_semaphore_alloc(1, 1);
-    }
     usb_dev = dev;
 
     usbd_reg_config(dev, hid_u2f_ep_config);

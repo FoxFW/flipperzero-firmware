@@ -9,6 +9,8 @@ struct Network {
     NetworkRpcSend rpc_send;
     void* rpc_send_context;
 
+    FuriMutex* callback_mutex;
+
     NetworkEventCallback event_callback;
     void* event_context;
 };
@@ -16,6 +18,7 @@ struct Network {
 static Network* network_alloc(void) {
     Network* network = malloc(sizeof(Network));
     network->mutex = furi_mutex_alloc(FuriMutexTypeNormal);
+    network->callback_mutex = furi_mutex_alloc(FuriMutexTypeRecursive);
     network->rpc_send = NULL;
     network->rpc_send_context = NULL;
     network->event_callback = NULL;
@@ -133,10 +136,10 @@ bool network_websocket_open(
 
 void network_set_event_callback(Network* network, NetworkEventCallback callback, void* context) {
     furi_check(network);
-    furi_mutex_acquire(network->mutex, FuriWaitForever);
+    furi_mutex_acquire(network->callback_mutex, FuriWaitForever);
     network->event_callback = callback;
     network->event_context = context;
-    furi_mutex_release(network->mutex);
+    furi_mutex_release(network->callback_mutex);
 }
 
 void network_set_rpc_bridge(Network* network, NetworkRpcSend send, void* context) {
@@ -150,13 +153,11 @@ void network_set_rpc_bridge(Network* network, NetworkRpcSend send, void* context
 void network_on_event(Network* network, const NetworkEvent* event) {
     furi_check(network);
     furi_check(event);
-    furi_mutex_acquire(network->mutex, FuriWaitForever);
-    NetworkEventCallback callback = network->event_callback;
-    void* context = network->event_context;
-    furi_mutex_release(network->mutex);
-    if(callback) {
-        callback(event, context);
+    furi_mutex_acquire(network->callback_mutex, FuriWaitForever);
+    if(network->event_callback) {
+        network->event_callback(event, network->event_context);
     }
+    furi_mutex_release(network->callback_mutex);
 }
 
 void network_on_system_start(void* p) {

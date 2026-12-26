@@ -53,6 +53,7 @@ extern "C" {
 
 typedef struct {
     uint16_t tag;
+    uint8_t size;
     uint8_t data[];
 } PDOLValue;
 
@@ -84,7 +85,7 @@ typedef struct {
     uint8_t application_interchange_profile[2];
     char application_name[16 + 1];
     char application_label[16 + 1];
-    char cardholder_name[24 + 1];
+    char cardholder_name[26 + 1];
     uint8_t pan[10];
     uint8_t pan_len;
     uint8_t exp_day;

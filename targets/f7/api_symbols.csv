@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.5,,
+Version,+,88.6,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -73,9 +73,6 @@ Header,+,lib/flipper_application/plugins/plugin_manager.h,,
 Header,+,lib/flipper_format/flipper_format.h,,
 Header,+,lib/flipper_format/flipper_format_i.h,,
 Header,+,lib/flipper_format/flipper_format_stream.h,,
-Header,+,lib/ibutton/ibutton_key.h,,
-Header,+,lib/ibutton/ibutton_protocols.h,,
-Header,+,lib/ibutton/ibutton_worker.h,,
 Header,+,lib/ieee754_parse_wrap/wrappers.h,,
 Header,+,lib/infrared/encoder_decoder/infrared.h,,
 Header,+,lib/infrared/signal/infrared_brute_force.h,,
@@ -136,7 +133,6 @@ Header,+,lib/nfc/helpers/crypto1.h,,
 Header,+,lib/nfc/helpers/felica_crc.h,,
 Header,+,lib/nfc/helpers/iso13239_crc.h,,
 Header,+,lib/nfc/helpers/iso14443_crc.h,,
-Header,+,lib/nfc/helpers/nfc_data_generator.h,,
 Header,+,lib/nfc/helpers/nfc_util.h,,
 Header,+,lib/nfc/nfc.h,,
 Header,+,lib/nfc/nfc_common.h,,
@@ -1035,11 +1031,11 @@ Function,+,crypto1_reset,void,Crypto1*
 Function,+,crypto1_word,uint32_t,"Crypto1*, uint32_t, int"
 Function,-,ctermid,char*,char*
 Function,-,cuserid,char*,char*
-Function,+,date_time_input_alloc,DateTimeInput*,
-Function,+,date_time_input_free,void,DateTimeInput*
-Function,+,date_time_input_get_view,View*,DateTimeInput*
-Function,+,date_time_input_set_editable_fields,void,"DateTimeInput*, _Bool, _Bool, _Bool, _Bool, _Bool, _Bool"
-Function,+,date_time_input_set_result_callback,void,"DateTimeInput*, DateTimeChangedCallback, DateTimeDoneCallback, void*, DateTime*"
+Function,-,date_time_input_alloc,DateTimeInput*,
+Function,-,date_time_input_free,void,DateTimeInput*
+Function,-,date_time_input_get_view,View*,DateTimeInput*
+Function,-,date_time_input_set_editable_fields,void,"DateTimeInput*, _Bool, _Bool, _Bool, _Bool, _Bool, _Bool"
+Function,-,date_time_input_set_result_callback,void,"DateTimeInput*, DateTimeChangedCallback, DateTimeDoneCallback, void*, DateTime*"
 Function,+,datetime_datetime_to_timestamp,uint32_t,DateTime*
 Function,+,datetime_get_days_per_month,uint8_t,"_Bool, uint8_t"
 Function,+,datetime_get_days_per_year,uint16_t,uint16_t
@@ -1682,7 +1678,9 @@ Function,+,furi_hal_nfc_field_detect_stop,FuriHalNfcError,
 Function,+,furi_hal_nfc_field_is_present,_Bool,
 Function,+,furi_hal_nfc_init,FuriHalNfcError,
 Function,+,furi_hal_nfc_is_hal_ready,FuriHalNfcError,
+Function,-,furi_hal_nfc_iso14443a_listener_is_woken_from_halt,_Bool,
 Function,+,furi_hal_nfc_iso14443a_listener_set_col_res_data,FuriHalNfcError,"uint8_t*, uint8_t, uint8_t*, uint8_t"
+Function,+,furi_hal_nfc_iso14443a_listener_set_col_res_data_ex,FuriHalNfcError,"uint8_t*, uint8_t, uint8_t*, uint8_t, uint8_t"
 Function,+,furi_hal_nfc_iso14443a_listener_tx_custom_parity,FuriHalNfcError,"const uint8_t*, const uint8_t*, size_t"
 Function,+,furi_hal_nfc_iso14443a_poller_trx_short_frame,FuriHalNfcError,FuriHalNfcaShortFrame
 Function,+,furi_hal_nfc_iso14443a_poller_tx_custom_parity,FuriHalNfcError,"const uint8_t*, size_t"
@@ -1980,7 +1978,7 @@ Function,+,furi_kernel_get_tick_frequency,uint32_t,
 Function,+,furi_kernel_is_irq_or_masked,_Bool,
 Function,+,furi_kernel_is_running,_Bool,
 Function,+,furi_kernel_lock,int32_t,
-Function,-,furi_kernel_restore_lock,int32_t,int32_t
+Function,+,furi_kernel_restore_lock,int32_t,int32_t
 Function,+,furi_kernel_unlock,int32_t,
 Function,+,furi_log_add_handler,_Bool,FuriLogHandler
 Function,+,furi_log_get_level,FuriLogLevel,
@@ -2214,45 +2212,6 @@ Function,+,hex_chars_to_uint8,_Bool,"const char*, uint8_t*"
 Function,-,hypot,double,"double, double"
 Function,-,hypotf,float,"float, float"
 Function,-,hypotl,long double,"long double, long double"
-Function,+,ibutton_key_alloc,iButtonKey*,size_t
-Function,+,ibutton_key_free,void,iButtonKey*
-Function,+,ibutton_key_get_protocol_id,iButtonProtocolId,const iButtonKey*
-Function,+,ibutton_key_reset,void,iButtonKey*
-Function,+,ibutton_key_set_protocol_id,void,"iButtonKey*, iButtonProtocolId"
-Function,+,ibutton_protocols_alloc,iButtonProtocols*,
-Function,+,ibutton_protocols_apply_edits,void,"iButtonProtocols*, const iButtonKey*"
-Function,+,ibutton_protocols_emulate_start,void,"iButtonProtocols*, iButtonKey*"
-Function,+,ibutton_protocols_emulate_stop,void,"iButtonProtocols*, iButtonKey*"
-Function,+,ibutton_protocols_free,void,iButtonProtocols*
-Function,+,ibutton_protocols_get_editable_data,void,"iButtonProtocols*, const iButtonKey*, iButtonEditableData*"
-Function,+,ibutton_protocols_get_features,uint32_t,"iButtonProtocols*, iButtonProtocolId"
-Function,+,ibutton_protocols_get_id_by_name,iButtonProtocolId,"iButtonProtocols*, const char*"
-Function,+,ibutton_protocols_get_manufacturer,const char*,"iButtonProtocols*, iButtonProtocolId"
-Function,+,ibutton_protocols_get_max_data_size,size_t,iButtonProtocols*
-Function,+,ibutton_protocols_get_name,const char*,"iButtonProtocols*, iButtonProtocolId"
-Function,+,ibutton_protocols_get_protocol_count,uint32_t,
-Function,+,ibutton_protocols_is_valid,_Bool,"iButtonProtocols*, const iButtonKey*"
-Function,+,ibutton_protocols_load,_Bool,"iButtonProtocols*, iButtonKey*, const char*"
-Function,+,ibutton_protocols_read,_Bool,"iButtonProtocols*, iButtonKey*"
-Function,+,ibutton_protocols_render_brief_data,void,"iButtonProtocols*, const iButtonKey*, FuriString*"
-Function,+,ibutton_protocols_render_data,void,"iButtonProtocols*, const iButtonKey*, FuriString*"
-Function,+,ibutton_protocols_render_error,void,"iButtonProtocols*, const iButtonKey*, FuriString*"
-Function,+,ibutton_protocols_render_uid,void,"iButtonProtocols*, const iButtonKey*, FuriString*"
-Function,+,ibutton_protocols_save,_Bool,"iButtonProtocols*, const iButtonKey*, const char*"
-Function,+,ibutton_protocols_write_copy,_Bool,"iButtonProtocols*, iButtonKey*"
-Function,+,ibutton_protocols_write_id,_Bool,"iButtonProtocols*, iButtonKey*"
-Function,+,ibutton_worker_alloc,iButtonWorker*,iButtonProtocols*
-Function,+,ibutton_worker_emulate_set_callback,void,"iButtonWorker*, iButtonWorkerEmulateCallback, void*"
-Function,+,ibutton_worker_emulate_start,void,"iButtonWorker*, iButtonKey*"
-Function,+,ibutton_worker_free,void,iButtonWorker*
-Function,+,ibutton_worker_read_set_callback,void,"iButtonWorker*, iButtonWorkerReadCallback, void*"
-Function,+,ibutton_worker_read_start,void,"iButtonWorker*, iButtonKey*"
-Function,+,ibutton_worker_start_thread,void,iButtonWorker*
-Function,+,ibutton_worker_stop,void,iButtonWorker*
-Function,+,ibutton_worker_stop_thread,void,iButtonWorker*
-Function,+,ibutton_worker_write_copy_start,void,"iButtonWorker*, iButtonKey*"
-Function,+,ibutton_worker_write_id_start,void,"iButtonWorker*, iButtonKey*"
-Function,+,ibutton_worker_write_set_callback,void,"iButtonWorker*, iButtonWorkerWriteCallback, void*"
 Function,+,icon_animation_alloc,IconAnimation*,const Icon*
 Function,+,icon_animation_free,void,IconAnimation*
 Function,+,icon_animation_get_height,uint8_t,const IconAnimation*
@@ -3022,8 +2981,6 @@ Function,-,nexttowardf,float,"float, long double"
 Function,-,nexttowardl,long double,"long double, long double"
 Function,+,nfc_alloc,Nfc*,
 Function,+,nfc_config,void,"Nfc*, NfcMode, NfcTech"
-Function,+,nfc_data_generator_fill_data,void,"NfcDataGeneratorType, NfcDevice*"
-Function,+,nfc_data_generator_get_name,const char*,NfcDataGeneratorType
 Function,+,nfc_device_alloc,NfcDevice*,
 Function,+,nfc_device_clear,void,NfcDevice*
 Function,+,nfc_device_copy_data,void,"const NfcDevice*, NfcProtocol, NfcDeviceData*"
@@ -3045,7 +3002,9 @@ Function,+,nfc_felica_listener_set_sensf_res_data,NfcError,"Nfc*, const uint8_t*
 Function,+,nfc_felica_listener_timer_anticol_start,void,"Nfc*, uint8_t"
 Function,+,nfc_felica_listener_timer_anticol_stop,void,Nfc*
 Function,+,nfc_free,void,Nfc*
+Function,-,nfc_iso14443a_listener_is_woken_from_halt,_Bool,Nfc*
 Function,+,nfc_iso14443a_listener_set_col_res_data,NfcError,"Nfc*, uint8_t*, uint8_t, uint8_t*, uint8_t"
+Function,+,nfc_iso14443a_listener_set_col_res_data_ex,NfcError,"Nfc*, uint8_t*, uint8_t, uint8_t*, uint8_t, uint8_t"
 Function,+,nfc_iso14443a_listener_tx_custom_parity,NfcError,"Nfc*, const BitBuffer*"
 Function,+,nfc_iso14443a_poller_trx_custom_parity,NfcError,"Nfc*, const BitBuffer*, BitBuffer*, uint32_t"
 Function,+,nfc_iso14443a_poller_trx_sdd_frame,NfcError,"Nfc*, const BitBuffer*, BitBuffer*, uint32_t"
@@ -3125,10 +3084,12 @@ Function,+,onewire_host_reset_search,void,OneWireHost*
 Function,+,onewire_host_search,_Bool,"OneWireHost*, uint8_t*, OneWireHostSearchMode"
 Function,+,onewire_host_set_overdrive,void,"OneWireHost*, _Bool"
 Function,+,onewire_host_set_timings_default,void,OneWireHost*
+Function,+,onewire_host_set_timings_short_write_0,void,OneWireHost*
 Function,+,onewire_host_set_timings_tm01x,void,OneWireHost*
 Function,+,onewire_host_start,void,OneWireHost*
 Function,+,onewire_host_stop,void,OneWireHost*
 Function,-,onewire_host_target_search,void,"OneWireHost*, uint8_t"
+Function,+,onewire_host_wait_for_low,_Bool,"OneWireHost*, uint32_t"
 Function,+,onewire_host_write,void,"OneWireHost*, uint8_t"
 Function,+,onewire_host_write_bit,void,"OneWireHost*, _Bool"
 Function,+,onewire_host_write_bytes,void,"OneWireHost*, const uint8_t*, uint16_t"

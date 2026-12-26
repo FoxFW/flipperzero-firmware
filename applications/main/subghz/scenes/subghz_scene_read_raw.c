@@ -16,8 +16,12 @@ static bool s_start_countdown_fired = false;
 
 static bool s_start_cancelled = false;
 
-#define SUBGHZ_RR_RSSI_MARGIN_DB 6.0f
-static float s_rr_floor = -90.0f;
+#define SUBGHZ_RR_RSSI_MARGIN_DB 3.0f
+#define SUBGHZ_RR_GATE_LO (-78.0f)
+#define SUBGHZ_RR_GATE_HI (-68.0f)
+#define SUBGHZ_RR_FLOOR_ATTACK 0.25f
+#define SUBGHZ_RR_FLOOR_DECAY 0.02f
+static float s_rr_floor = -75.0f;
 
 bool subghz_scene_read_raw_update_filename(SubGhz* subghz) {
     bool ret = false;
@@ -126,8 +130,6 @@ static void subghz_scene_read_raw_load_envelope_ex(
     memset(preview, 0, sizeof(preview));
     bool     ok       = false;
     uint64_t total_us = 0;
-    uint64_t active_start = 0, active_end = 0;
-    bool     seen_hi = false;
     if(out_total_us) *out_total_us = 0;
 
     const char* path = furi_string_get_cstr(subghz->file_path);
@@ -149,13 +151,6 @@ static void subghz_scene_read_raw_load_envelope_ex(
                     }
                     p = end;
                     uint64_t dur = (uint64_t)(v < 0 ? -(int64_t)v : (int64_t)v);
-                    if(v > 0) {
-                        if(!seen_hi) {
-                            active_start = total_us;
-                            seen_hi = true;
-                        }
-                        active_end = total_us + dur;
-                    }
                     total_us += dur;
                 }
             }
@@ -164,86 +159,11 @@ static void subghz_scene_read_raw_load_envelope_ex(
         storage_file_close(file);
     }
 
-    if(total_us > 0 && seen_hi &&
-       storage_file_open(file, path, FSAM_READ, FSOM_OPEN_EXISTING)) {
-        uint32_t coarse[100] = {0};
-        SubghzRawLineReader lr = {.file = file, .len = 0, .pos = 0, .eof = false};
-        FuriString* line = furi_string_alloc();
-        uint64_t t = 0;
-        while(subghz_raw_lr_read_line(&lr, line)) {
-            const char* s = furi_string_get_cstr(line);
-            if(strncmp(s, "RAW_Data:", 9) != 0) continue;
-            const char* p = s + 9;
-            char* end;
-            while(*p) {
-                long v = strtol(p, &end, 10);
-                if(end == p) {
-                    if(*p == '\0') break;
-                    p++;
-                    continue;
-                }
-                p = end;
-                uint64_t dur = (uint64_t)(v < 0 ? -(int64_t)v : (int64_t)v);
-                if(v > 0) {
-                    uint64_t s0 = t, e0 = t + dur;
-                    uint8_t b0 = (uint8_t)((s0 * 100) / total_us);
-                    uint8_t b1 = (uint8_t)((e0 * 100) / total_us);
-                    if(b0 > 99) b0 = 99;
-                    if(b1 > 99) b1 = 99;
-                    for(uint8_t b = b0; b <= b1; b++) {
-                        uint64_t bs = (uint64_t)b * total_us / 100;
-                        uint64_t be = (uint64_t)(b + 1) * total_us / 100;
-                        uint64_t ov_s = s0 > bs ? s0 : bs;
-                        uint64_t ov_e = e0 < be ? e0 : be;
-                        if(ov_e > ov_s) coarse[b] += (uint32_t)(ov_e - ov_s);
-                    }
-                }
-                t += dur;
-            }
-        }
-        furi_string_free(line);
-        storage_file_close(file);
-
-        uint64_t tot_on = 0;
-        for(uint8_t b = 0; b < 100; b++) tot_on += coarse[b];
-        if(tot_on > 0) {
-            uint64_t trim = tot_on / 100;
-            uint64_t acc  = 0;
-            int sb = 0, eb = 99;
-            for(int b = 0; b < 100; b++) {
-                acc += coarse[b];
-                if(acc >= trim) {
-                    sb = b;
-                    break;
-                }
-            }
-            acc = 0;
-            for(int b = 99; b >= 0; b--) {
-                acc += coarse[b];
-                if(acc >= trim) {
-                    eb = b;
-                    break;
-                }
-            }
-            if(eb >= sb) {
-                active_start = (uint64_t)sb * total_us / 100;
-                active_end   = (uint64_t)(eb + 1) * total_us / 100;
-            }
-        }
-    }
-
     if(total_us > 0) {
         if(out_total_us) *out_total_us = total_us;
 
         uint64_t base_start = 0;
         uint64_t base_end   = total_us;
-        if(seen_hi && active_end > active_start) {
-            uint64_t aspan  = active_end - active_start;
-            uint64_t margin = aspan / 18;
-            if(margin < 1) margin = 1;
-            base_start = (active_start > margin) ? (active_start - margin) : 0;
-            base_end   = active_end + margin;
-        }
         uint64_t base_span = (base_end > base_start) ? (base_end - base_start) : 1;
 
         uint64_t disp_start = base_start;
@@ -284,7 +204,7 @@ static void subghz_scene_read_raw_load_envelope_ex(
                     p = end;
 
                     uint64_t dur = (uint64_t)(v < 0 ? -(int64_t)v : (int64_t)v);
-                    bool     hi  = (v > 0);
+                    bool     hi  = (v > 20);
                     uint64_t seg_start = current_us;
                     uint64_t seg_end   = current_us + dur;
                     current_us = seg_end;
@@ -315,30 +235,10 @@ static void subghz_scene_read_raw_load_envelope_ex(
                 uint64_t bend   = disp_start + ((uint64_t)(b + 1) * disp_span / 100);
                 uint64_t span   = (bend > bstart) ? (bend - bstart) : 1;
                 uint32_t inten  = (uint32_t)((uint64_t)bucket_on_us[b] * 255 / span);
+                if(bucket_on_us[b] > 0 && inten < 48) inten = 48;
                 preview[b] = (uint8_t)(inten > 255 ? 255 : inten);
             }
 
-            {
-                const int GAP = 4;
-                int lo = -1, hi = -1;
-                for(int b = 0; b < 100; b++) {
-                    if(preview[b]) {
-                        if(lo < 0) lo = b;
-                        hi = b;
-                    }
-                }
-                if(lo >= 0 && hi >= lo) {
-                    int src_span = hi - lo + 1;
-                    int dst_span = 100 - 2 * GAP;
-                    uint8_t out[100] = {0};
-                    for(int b = 0; b < dst_span; b++) {
-                        int src = lo + (b * src_span) / dst_span;
-                        if(src > hi) src = hi;
-                        out[GAP + b] = preview[src];
-                    }
-                    memcpy(preview, out, sizeof(preview));
-                }
-            }
             ok = true;
         }
     }
@@ -647,85 +547,6 @@ bool subghz_scene_read_raw_on_event(void* context, SceneManagerEvent event) {
                 RAW_FILE_NAME,
                 SUBGHZ_APP_FILENAME_EXTENSION);
 
-            {
-
-                uint32_t rec_ticks  = subghz_read_raw_get_recording_ticks(subghz->subghz_read_raw);
-                uint32_t expected_us = (rec_ticks > 0 ? rec_ticks : 1u) * 100000u;
-
-                if(expected_us > 0) {
-                    Storage* pad_storage  = furi_record_open(RECORD_STORAGE);
-                    File*    pad_file     = storage_file_alloc(pad_storage);
-
-                    if(storage_file_open(
-                           pad_file,
-                           furi_string_get_cstr(temp_str),
-                           FSAM_READ_WRITE,
-                           FSOM_OPEN_EXISTING)) {
-
-                        uint64_t fsz = storage_file_size(pad_file);
-
-                        bool has_raw_data = false;
-                        if(fsz >= 10u) {
-                            uint8_t  scan_buf[256];
-                            storage_file_seek(pad_file, 0, true);
-                            uint16_t n_read = storage_file_read(pad_file, scan_buf, sizeof(scan_buf) - 1);
-                            scan_buf[n_read] = '\0';
-
-                            uint64_t remaining = fsz;
-                            has_raw_data = (strstr((char*)scan_buf, "RAW_Data") != NULL);
-                            if(!has_raw_data && remaining > (uint64_t)n_read) {
-
-                                while(remaining > (uint64_t)n_read && !has_raw_data) {
-                                    n_read = storage_file_read(pad_file, scan_buf, sizeof(scan_buf) - 1);
-                                    if(n_read == 0) break;
-                                    scan_buf[n_read] = '\0';
-                                    has_raw_data = (strstr((char*)scan_buf, "RAW_Data") != NULL);
-                                }
-                            }
-                        }
-
-                        uint32_t rem = expected_us;
-
-                        const uint32_t SILENCE_CHUNK = 999999u;
-                        char  buf[32];
-                        int   wn;
-                        bool  first_chunk = true;
-                        uint32_t rem2 = rem;
-
-                        if(has_raw_data) {
-                            storage_file_seek(pad_file, (uint32_t)(fsz - 1u), true);
-                        } else {
-                            storage_file_seek(pad_file, (uint32_t)fsz, true);
-                        }
-
-                        while(rem2 > 0) {
-                            uint32_t chunk = (rem2 > SILENCE_CHUNK) ? SILENCE_CHUNK : rem2;
-                            uint32_t sil   = (chunk > 1u) ? chunk - 1u : 0u;
-                            if(first_chunk) {
-                                if(has_raw_data) {
-                                    wn = sil ? snprintf(buf, sizeof(buf), " 1 -%lu", (unsigned long)sil)
-                                             : snprintf(buf, sizeof(buf), " 1");
-                                } else {
-                                    wn = sil ? snprintf(buf, sizeof(buf), "RAW_Data: 1 -%lu", (unsigned long)sil)
-                                             : snprintf(buf, sizeof(buf), "RAW_Data: 1");
-                                }
-                                first_chunk = false;
-                            } else {
-                                wn = sil ? snprintf(buf, sizeof(buf), " 1 -%lu", (unsigned long)sil)
-                                         : snprintf(buf, sizeof(buf), " 1");
-                            }
-                            if(wn > 0) storage_file_write(pad_file, buf, (size_t)wn);
-                            rem2 -= chunk;
-                        }
-
-                        storage_file_write(pad_file, " 1\n", 3u);
-                    }
-
-                    storage_file_close(pad_file);
-                    storage_file_free(pad_file);
-                    furi_record_close(RECORD_STORAGE);
-                }
-            }
             subghz_protocol_raw_gen_fff_data(
                 subghz_txrx_get_fff_data(subghz->txrx),
                 furi_string_get_cstr(temp_str),
@@ -754,6 +575,10 @@ bool subghz_scene_read_raw_on_event(void* context, SceneManagerEvent event) {
             } else {
                 SubGhzRadioPreset preset = subghz_txrx_get_preset(subghz->txrx);
                 if(subghz_protocol_raw_save_to_file_init(decoder_raw, RAW_FILE_NAME, &preset)) {
+                    if(subghz->last_settings->readraw_rssi_adaptive ||
+                       subghz_threshold_rssi_get(subghz->threshold_rssi) > SUBGHZ_RAW_THRESHOLD_MIN + 0.5f) {
+                        subghz_protocol_raw_save_to_file_pause(decoder_raw, true);
+                    }
                     subghz_txrx_rx_start(subghz->txrx);
                     subghz->state_notifications = SubGhzNotificationStateRx;
 
@@ -796,18 +621,24 @@ bool subghz_scene_read_raw_on_event(void* context, SceneManagerEvent event) {
 
             float rr_raw = subghz_txrx_radio_device_get_rssi(subghz->txrx);
             if(subghz->last_settings->readraw_rssi_adaptive) {
-                if(rr_raw < s_rr_floor) {
-                    s_rr_floor += (rr_raw - s_rr_floor) * 0.25f;
-                } else {
-                    s_rr_floor += 0.02f;
+                float gate = s_rr_floor + SUBGHZ_RR_RSSI_MARGIN_DB;
+                if(gate < SUBGHZ_RR_GATE_LO) gate = SUBGHZ_RR_GATE_LO;
+                if(gate > SUBGHZ_RR_GATE_HI) gate = SUBGHZ_RR_GATE_HI;
+                subghz_threshold_rssi_set(subghz->threshold_rssi, gate);
+                if(rr_raw < gate) {
+                    if(rr_raw > s_rr_floor) {
+                        s_rr_floor += (rr_raw - s_rr_floor) * SUBGHZ_RR_FLOOR_ATTACK;
+                    } else {
+                        s_rr_floor -= SUBGHZ_RR_FLOOR_DECAY;
+                    }
                 }
-                subghz_threshold_rssi_set(
-                    subghz->threshold_rssi, s_rr_floor + SUBGHZ_RR_RSSI_MARGIN_DB);
             }
             SubGhzThresholdRssiData ret_rssi =
                 subghz_threshold_get_rssi_data(subghz->threshold_rssi, rr_raw);
             subghz_read_raw_add_data_rssi(
                 subghz->subghz_read_raw, ret_rssi.rssi, true );
+
+            subghz_protocol_raw_save_to_file_pause(decoder_raw, !ret_rssi.is_above);
 
             break;
         case SubGhzNotificationStateTx:
@@ -861,6 +692,10 @@ void subghz_scene_read_raw_on_exit(void* context) {
     subghz_lowram_softlock_release();
 
     subghz_txrx_stop(subghz->txrx);
+    SubGhzProtocolDecoderBase* decoder = subghz_txrx_get_decoder(subghz->txrx);
+    if(decoder && strcmp(decoder->protocol->name, SUBGHZ_PROTOCOL_RAW_NAME) == 0) {
+        subghz_protocol_raw_save_to_file_stop((SubGhzProtocolDecoderRAW*)decoder);
+    }
     subghz->state_notifications = SubGhzNotificationStateIDLE;
     notification_message(subghz->notifications, &sequence_reset_rgb);
 
@@ -869,5 +704,5 @@ void subghz_scene_read_raw_on_exit(void* context) {
     if(subghz->last_settings->readraw_rssi_adaptive) {
         subghz_threshold_rssi_set(subghz->threshold_rssi, subghz->last_settings->rssi);
     }
-    s_rr_floor = -90.0f;
+    s_rr_floor = -75.0f;
 }

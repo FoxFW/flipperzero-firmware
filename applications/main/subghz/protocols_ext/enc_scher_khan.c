@@ -600,7 +600,7 @@ SubGhzProtocolStatus
                 nibble = c - 'a' + 10;
             } else {
                 FURI_LOG_E(TAG, "Invalid hex character: %c", c);
-                furi_string_free(temp_str);
+                hex_pos = 0;
                 break;
             }
             key = (key << 4) | nibble;

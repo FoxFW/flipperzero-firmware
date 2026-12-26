@@ -58,7 +58,6 @@ bool fmh_scene_result_on_event(void* context, SceneManagerEvent event) {
         if(event.event < count) {
             app->launch_freq = app->results.items[event.event].freq;
             app->launch_preset = app->results.items[event.event].preset;
-            app->launch_mode = app->results.items[event.event].launch;
             app->launch_requested = true;
             scene_manager_stop(app->scene_manager);
             view_dispatcher_stop(app->view_dispatcher);

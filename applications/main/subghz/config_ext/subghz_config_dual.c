@@ -203,7 +203,7 @@ static void dual_build_items(void) {
     dual_add_modulation("Ext Modulation", last->dual_ext_preset_index, dual_ext_modulation);
     dual_add_rssi("Ext RSSI", last->dual_ext_rssi, dual_ext_rssi_changed);
 
-    dual_add_onoff("Adaptive RSSI", last->dual_rssi_adaptive, dual_adaptive_changed);
+    dual_add_onoff("Auto RSSI Gate", last->dual_rssi_adaptive, dual_adaptive_changed);
     dual_add_onoff("Unknown RAW", last->capture_unknown_raw ? 1 : 0, dual_unknown_raw_changed);
     dual_add_onoff("PSA (encrypted)", last->show_psa_encrypted ? 1 : 0, dual_psa_changed);
 }

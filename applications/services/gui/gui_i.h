@@ -56,6 +56,7 @@ struct Gui {
     FuriMessageQueue* input_queue;
     FuriPubSub* input_events;
     uint8_t ongoing_input;
+    uint8_t delivered_input;
     ViewPort* ongoing_input_view_port;
 
     bool screenshot_overlay_active;

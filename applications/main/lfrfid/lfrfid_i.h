@@ -15,6 +15,8 @@
 #include <gui/modules/popup.h>
 #include <gui/modules/text_input.h>
 #include <gui/modules/byte_input.h>
+#include <gui/modules/number_input.h>
+#include <gui/modules/variable_item_list.h>
 #include <gui/modules/widget.h>
 
 #include <lfrfid/views/lfrfid_view_read.h>
@@ -31,6 +33,8 @@
 #include <lfrfid/lfrfid_dict_file.h>
 #include <lfrfid/protocols/lfrfid_protocols.h>
 #include <lfrfid/lfrfid_worker.h>
+#include <lfrfid/lfrfid_settings.h>
+#include <lfrfid/lfrfid_manual_format.h>
 
 #include <lfrfid/scenes/lfrfid_scene.h>
 
@@ -63,6 +67,7 @@ enum LfRfidCustomEvent {
     LfRfidEventWriteProtocolCannotBeWritten,
     LfRfidEventWriteFobCannotBeWritten,
     LfRfidEventWriteTooLongToWrite,
+    LfRfidEventWriteNoEnabledTarget,
     LfRfidEventRpcLoadFile,
     LfRfidEventRpcSessionClose,
     LfRfidEventWipeProgress,
@@ -99,6 +104,10 @@ struct LfRfid {
     uint8_t* old_key_data;
     uint8_t* new_key_data;
 
+    uint32_t manual_format;
+    uint64_t field_values[LFRFID_MANUAL_FORMAT_FIELDS_MAX];
+    size_t field_index;
+
     uint8_t password[4];
 
     RpcAppSystem* rpc_ctx;
@@ -109,6 +118,8 @@ struct LfRfid {
     Popup* popup;
     TextInput* text_input;
     ByteInput* byte_input;
+    NumberInput* number_input;
+    VariableItemList* variable_item_list;
 
     LfRfidReadView* read_view;
 };
@@ -122,6 +133,8 @@ typedef enum {
     LfRfidViewWidget,
     LfRfidViewTextInput,
     LfRfidViewByteInput,
+    LfRfidViewNumberInput,
+    LfRfidViewVariableItemList,
     LfRfidViewRead,
 } LfRfidView;
 
@@ -132,6 +145,7 @@ typedef enum {
     LfRfidMenuIndexT5577Multiwriter,
     LfRfidMenuIndexFuzzer,
     LfRfidMenuIndexExtraActions,
+    LfRfidMenuIndexSettings,
 } LfRfidMenuIndex;
 
 bool lfrfid_save_key(LfRfid* app);
@@ -141,6 +155,8 @@ bool lfrfid_load_key_from_file_select(LfRfid* app);
 bool lfrfid_load_raw_key_from_file_select(LfRfid* app);
 
 bool lfrfid_delete_key(LfRfid* app);
+
+bool lfrfid_delete_key_file(LfRfid* app, const FuriString* path);
 
 bool lfrfid_load_key_data(LfRfid* app, FuriString* path, bool show_dialog);
 

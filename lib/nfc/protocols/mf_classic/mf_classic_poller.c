@@ -8,6 +8,8 @@
 
 #define MF_CLASSIC_MAX_BUFF_SIZE (64)
 
+#define MF_CLASSIC_POLLER_CARD_LOST_FAILS (3)
+
 const MfClassicBackdoorKeyPair mf_classic_backdoor_keys[] = {
     {{{0xa3, 0x96, 0xef, 0xa4, 0xe2, 0x4f}}, MfClassicBackdoorAuth3},
     {{{0xa3, 0x16, 0x67, 0xa8, 0xce, 0xc1}}, MfClassicBackdoorAuth1},
@@ -58,21 +60,25 @@ void mf_classic_poller_free(MfClassicPoller* instance) {
     bit_buffer_free(instance->tx_encrypted_buffer);
     bit_buffer_free(instance->rx_encrypted_buffer);
 
-    MfClassicPollerDictAttackContext* dict_attack_ctx = &instance->mode_ctx.dict_attack_ctx;
+    if(instance->mode == MfClassicPollerModeDictAttackStandard ||
+       instance->mode == MfClassicPollerModeDictAttackEnhanced ||
+       instance->mode == MfClassicPollerModeDictAttackCUID) {
+        MfClassicPollerDictAttackContext* dict_attack_ctx = &instance->mode_ctx.dict_attack_ctx;
 
-    if(dict_attack_ctx->mf_classic_system_dict) {
-        keys_dict_free(dict_attack_ctx->mf_classic_system_dict);
-        dict_attack_ctx->mf_classic_system_dict = NULL;
-    }
-    if(dict_attack_ctx->mf_classic_user_dict) {
-        keys_dict_free(dict_attack_ctx->mf_classic_user_dict);
-        dict_attack_ctx->mf_classic_user_dict = NULL;
-    }
+        if(dict_attack_ctx->mf_classic_system_dict) {
+            keys_dict_free(dict_attack_ctx->mf_classic_system_dict);
+            dict_attack_ctx->mf_classic_system_dict = NULL;
+        }
+        if(dict_attack_ctx->mf_classic_user_dict) {
+            keys_dict_free(dict_attack_ctx->mf_classic_user_dict);
+            dict_attack_ctx->mf_classic_user_dict = NULL;
+        }
 
-    if(dict_attack_ctx->nested_nonce.nonces) {
-        free(dict_attack_ctx->nested_nonce.nonces);
-        dict_attack_ctx->nested_nonce.nonces = NULL;
-        dict_attack_ctx->nested_nonce.count = 0;
+        if(dict_attack_ctx->nested_nonce.nonces) {
+            free(dict_attack_ctx->nested_nonce.nonces);
+            dict_attack_ctx->nested_nonce.nonces = NULL;
+            dict_attack_ctx->nested_nonce.count = 0;
+        }
     }
 
     free(instance);
@@ -152,6 +158,7 @@ NfcCommand mf_classic_poller_handler_start(MfClassicPoller* instance) {
 
     instance->mfc_event.type = MfClassicPollerEventTypeRequestMode;
     command = instance->callback(instance->general_event, instance->context);
+    instance->mode = instance->mfc_event_data.poller_mode.mode;
 
     if(instance->mfc_event_data.poller_mode.mode == MfClassicPollerModeDictAttackStandard ||
        instance->mfc_event_data.poller_mode.mode == MfClassicPollerModeDictAttackCUID) {
@@ -2181,6 +2188,11 @@ NfcCommand mf_classic_poller_run(NfcGenericEvent event, void* context) {
     NfcCommand command = NfcCommandContinue;
 
     if(iso14443_3a_event->type == Iso14443_3aPollerEventTypeReady) {
+        if(instance->activation_fails && instance->card_state == MfClassicCardStateDetected) {
+            FURI_LOG_I(
+                TAG, "Card answered again after %u field resets", instance->activation_fails);
+        }
+        instance->activation_fails = 0;
         if(instance->card_state == MfClassicCardStateLost) {
             instance->card_state = MfClassicCardStateDetected;
             instance->mfc_event.type = MfClassicPollerEventTypeCardDetected;
@@ -2188,11 +2200,14 @@ NfcCommand mf_classic_poller_run(NfcGenericEvent event, void* context) {
         }
         command = mf_classic_poller_dict_attack_handler[instance->state](instance);
     } else if(iso14443_3a_event->type == Iso14443_3aPollerEventTypeError) {
-        if(instance->card_state == MfClassicCardStateDetected) {
+        if(instance->card_state == MfClassicCardStateDetected &&
+           ++instance->activation_fails == MF_CLASSIC_POLLER_CARD_LOST_FAILS) {
+            FURI_LOG_W(TAG, "Card lost, activation error %d", iso14443_3a_event->data->error);
             instance->card_state = MfClassicCardStateLost;
             instance->mfc_event.type = MfClassicPollerEventTypeCardLost;
             command = instance->callback(instance->general_event, instance->context);
         }
+        if(command == NfcCommandContinue) command = NfcCommandReset;
     }
 
     return command;

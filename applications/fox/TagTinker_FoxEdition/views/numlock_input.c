@@ -205,3 +205,20 @@ void numlock_input_reset(NumlockInput* numlock) {
         },
         true);
 }
+
+void numlock_input_set_barcode(NumlockInput* numlock, const char* barcode) {
+    if(strlen(barcode) != NUM_DIGITS + 1 || barcode[0] < 'A' || barcode[0] > 'Z') return;
+    for(uint8_t i = 1; i <= NUM_DIGITS; i++) {
+        if(barcode[i] < '0' || barcode[i] > '9') return;
+    }
+
+    with_view_model(
+        numlock->view,
+        NumlockModel * m,
+        {
+            m->prefix = barcode[0];
+            for(uint8_t i = 0; i < NUM_DIGITS; i++)
+                m->digits[i] = barcode[1 + i] - '0';
+        },
+        true);
+}

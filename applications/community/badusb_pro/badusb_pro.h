@@ -10,6 +10,7 @@
 #include <gui/view.h>
 #include <storage/storage.h>
 #include <toolbox/stream/file_stream.h>
+#include "badusb_layout.h"
 #include <stdint.h>
 
 #define BADUSB_PRO_SCRIPTS_PATH   EXT_PATH("badusb_pro")
@@ -24,6 +25,8 @@
 #define BADUSB_PRO_VAR_VAL_LEN    64 /* was 128                             */
 #define BADUSB_PRO_FUNC_NAME_LEN  32
 #define BADUSB_PRO_MAX_FILES      32 /* was 64                              */
+#define BADUSB_PRO_MAX_LAYOUTS    40
+#define BADUSB_PRO_LAYOUT_FILE    BADUSB_PRO_SCRIPTS_PATH "/.layout"
 
 /* ────────────────────────────────────────────
  *  Token types — every DuckyScript 3.0 command
@@ -122,6 +125,9 @@ typedef enum {
     /* Script restart */
     TokenRestart,
 
+    /* Keyboard layout */
+    TokenDuckyLang, /* DUCKY_LANG <code>      */
+
     TokenCount /* sentinel */
 } BadUsbTokenType;
 
@@ -194,6 +200,8 @@ typedef struct {
 
     uint8_t led_state; /* last polled LED bitmask */
 
+    BadUsbLayout layout; /* layout STRING types with */
+
     char error_msg[128];
     uint16_t error_line;
 
@@ -246,6 +254,10 @@ typedef struct {
     InjectionMode injection_mode;
     SpeedSetting speed_setting;
     uint16_t settings_default_delay;
+    char (*layouts)[BADUSB_LAYOUT_NAME_LEN];
+    uint8_t layout_count;
+    uint8_t layout_index;
+    bool layout_changed;
 
     char script_path[256];
     char script_name[64];

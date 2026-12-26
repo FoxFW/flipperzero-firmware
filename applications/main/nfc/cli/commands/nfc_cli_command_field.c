@@ -4,7 +4,8 @@
 
 static void nfc_cli_field(PipeSide* pipe, FuriString* args, void* context) {
     UNUSED(args);
-    UNUSED(context);
+
+    nfc_cli_command_processor_release_action(context);
 
     furi_hal_nfc_low_power_mode_stop();
     furi_hal_nfc_poller_field_on();

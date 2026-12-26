@@ -29,6 +29,7 @@ void ducky_strip_trailing(char* s);
  * @param out_count  number of tokens written
  * @param err_msg    buffer for error message (>= 128 chars)
  * @param err_line   set to the 1-based line number of first parse error, 0 on success
+ * @param layout     keyboard layout to start with; DUCKY_LANG lines change it as they are read
  * @return true on success
  */
 bool ducky_parser_parse_file(
@@ -38,7 +39,8 @@ bool ducky_parser_parse_file(
     uint16_t max_tokens,
     uint16_t* out_count,
     char* err_msg,
-    uint16_t* err_line);
+    uint16_t* err_line,
+    BadUsbLayout* layout);
 
 /**
  * Parse a single DuckyScript line into a token.
@@ -46,17 +48,23 @@ bool ducky_parser_parse_file(
  * @param line       null-terminated line text (leading/trailing whitespace stripped)
  * @param token      output token
  * @param err_msg    buffer for error string
+ * @param layout     keyboard layout for single-character keys
  * @return true on success
  */
-bool ducky_parser_parse_line(const char* line, ScriptToken* token, char* err_msg);
+bool ducky_parser_parse_line(
+    const char* line,
+    ScriptToken* token,
+    char* err_msg,
+    const BadUsbLayout* layout);
 
 /**
  * Resolve a key name string (e.g. "ENTER", "a", "F5") to a HID keycode.
  *
- * @param name  key name (case-insensitive for special keys, case-sensitive for printable)
+ * @param name    key name (case-insensitive for special keys, case-sensitive for printable)
+ * @param layout  keyboard layout for single-character keys
  * @return HID keycode, or 0 on failure
  */
-uint16_t ducky_parser_resolve_keyname(const char* name);
+uint16_t ducky_parser_resolve_keyname(const char* name, const BadUsbLayout* layout);
 
 /**
  * Count the number of lines in a script file.

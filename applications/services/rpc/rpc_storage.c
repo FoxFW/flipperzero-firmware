@@ -182,7 +182,7 @@ static void rpc_system_storage_stat_process(const PB_Main* request, void* contex
     response.command_id = request->command_id;
 
     const char* path = request->content.storage_stat_request.path;
-    FileInfo fileinfo;
+    FileInfo fileinfo = {0};
     FS_Error error = storage_common_stat(rpc_storage->api, path, &fileinfo);
 
     response.command_status = rpc_system_storage_get_error(error);
@@ -195,6 +195,7 @@ static void rpc_system_storage_stat_process(const PB_Main* request, void* contex
                                                                 PB_Storage_File_FileType_DIR :
                                                                 PB_Storage_File_FileType_FILE;
         response.content.storage_stat_response.file.size = fileinfo.size;
+        response.content.storage_stat_response.file.date = fileinfo.date;
     }
 
     rpc_send_and_release(session, &response);
@@ -292,7 +293,7 @@ static void rpc_system_storage_list_process(const PB_Main* request, void* contex
 
     char name_buf[MAX_NAME_LENGTH + 1];
     while(!finish) {
-        FileInfo fileinfo;
+        FileInfo fileinfo = {0};
         if(storage_dir_read(dir, &fileinfo, name_buf, MAX_NAME_LENGTH)) {
             if(rpc_system_storage_list_filter(list_request, &fileinfo, name_buf)) {
                 if(i == COUNT_OF(list->file)) {
@@ -304,6 +305,7 @@ static void rpc_system_storage_list_process(const PB_Main* request, void* contex
                 list->file[i].type = file_info_is_dir(&fileinfo) ? PB_Storage_File_FileType_DIR :
                                                                    PB_Storage_File_FileType_FILE;
                 list->file[i].size = fileinfo.size;
+                list->file[i].date = fileinfo.date;
                 list->file[i].data = NULL;
                 list->file[i].name = strdup(name_buf);
 

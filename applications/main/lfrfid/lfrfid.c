@@ -158,6 +158,18 @@ static LfRfid* lfrfid_alloc(void) {
     view_dispatcher_add_view(
         lfrfid->view_dispatcher, LfRfidViewByteInput, byte_input_get_view(lfrfid->byte_input));
 
+    lfrfid->number_input = number_input_alloc();
+    view_dispatcher_add_view(
+        lfrfid->view_dispatcher,
+        LfRfidViewNumberInput,
+        number_input_get_view(lfrfid->number_input));
+
+    lfrfid->variable_item_list = variable_item_list_alloc();
+    view_dispatcher_add_view(
+        lfrfid->view_dispatcher,
+        LfRfidViewVariableItemList,
+        variable_item_list_get_view(lfrfid->variable_item_list));
+
     lfrfid->read_view = lfrfid_view_read_alloc();
     view_dispatcher_add_view(
         lfrfid->view_dispatcher, LfRfidViewRead, lfrfid_view_read_get_view(lfrfid->read_view));
@@ -201,6 +213,12 @@ static void lfrfid_free(LfRfid* lfrfid) {
 
     view_dispatcher_remove_view(lfrfid->view_dispatcher, LfRfidViewByteInput);
     byte_input_free(lfrfid->byte_input);
+
+    view_dispatcher_remove_view(lfrfid->view_dispatcher, LfRfidViewNumberInput);
+    number_input_free(lfrfid->number_input);
+
+    view_dispatcher_remove_view(lfrfid->view_dispatcher, LfRfidViewVariableItemList);
+    variable_item_list_free(lfrfid->variable_item_list);
 
     view_dispatcher_remove_view(lfrfid->view_dispatcher, LfRfidViewRead);
     lfrfid_view_read_free(lfrfid->read_view);
@@ -253,6 +271,7 @@ int32_t lfrfid_app(void* p) {
     }
 
     view_dispatcher_run(app->view_dispatcher);
+    scene_manager_stop(app->scene_manager);
 
     lfrfid_free(app);
 
@@ -318,10 +337,17 @@ bool lfrfid_load_raw_key_from_file_select(LfRfid* app) {
     return result;
 }
 
+bool lfrfid_delete_key_file(LfRfid* app, const FuriString* path) {
+    furi_assert(app);
+    furi_assert(path);
+
+    return storage_simply_remove(app->storage, furi_string_get_cstr(path));
+}
+
 bool lfrfid_delete_key(LfRfid* app) {
     furi_assert(app);
 
-    return storage_simply_remove(app->storage, furi_string_get_cstr(app->file_path));
+    return lfrfid_delete_key_file(app, app->file_path);
 }
 
 bool lfrfid_load_key_data(LfRfid* app, FuriString* path, bool show_dialog) {

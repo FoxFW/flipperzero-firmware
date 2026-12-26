@@ -24,6 +24,16 @@ static void subghz_format_file_name_tmp(SubGhz* subghz) {
     furi_string_free(file_name);
 }
 
+static void subghz_scene_rpc_confirm(SubGhz* subghz, bool result) {
+    if(subghz->rpc_ctx) rpc_system_app_confirm(subghz->rpc_ctx, result);
+}
+
+static void subghz_scene_rpc_error(SubGhz* subghz, uint32_t code, const char* text) {
+    if(!subghz->rpc_ctx) return;
+    rpc_system_app_set_error_code(subghz->rpc_ctx, code);
+    rpc_system_app_set_error_text(subghz->rpc_ctx, text);
+}
+
 static void subghz_scene_rpc_emulation_show(SubGhz* subghz) {
     Popup* popup = subghz->popup;
 
@@ -47,31 +57,33 @@ bool subghz_scene_rpc_on_event(void* context, SceneManagerEvent event) {
         if(event.event == SubGhzCustomEventSceneExit) {
             scene_manager_stop(subghz->scene_manager);
             view_dispatcher_stop(subghz->view_dispatcher);
-            rpc_system_app_confirm(subghz->rpc_ctx, true);
+            subghz_scene_rpc_confirm(subghz, true);
         } else if(event.event == SubGhzCustomEventSceneRpcSessionClose) {
             scene_manager_stop(subghz->scene_manager);
             view_dispatcher_stop(subghz->view_dispatcher);
-        } else if(event.event == SubGhzCustomEventSceneRpcButtonPress) {
+        } else if(
+            event.event == SubGhzCustomEventSceneRpcButtonPress ||
+            event.event == SubGhzCustomEventSceneRpcButtonPressRelease) {
             bool result = false;
             if(state == SubGhzRpcStateLoaded) {
 
-                subghz_block_generic_global.endless_tx = true;
+                subghz_block_generic_global.endless_tx =
+                    (event.event == SubGhzCustomEventSceneRpcButtonPress);
                 switch(
                     subghz_txrx_tx_start(subghz->txrx, subghz_txrx_get_fff_data(subghz->txrx))) {
                 case SubGhzTxRxStartTxStateErrorOnlyRx:
                     subghz_block_generic_global.endless_tx = false;
-                    rpc_system_app_set_error_code(
-                        subghz->rpc_ctx, RpcAppSystemErrorCodeRegionLock);
-                    rpc_system_app_set_error_text(
-                        subghz->rpc_ctx,
+                    subghz_scene_rpc_error(
+                        subghz,
+                        RpcAppSystemErrorCodeRegionLock,
                         "Transmission on this frequency is restricted in your settings");
                     break;
                 case SubGhzTxRxStartTxStateErrorParserOthers:
                     subghz_block_generic_global.endless_tx = false;
-                    rpc_system_app_set_error_code(
-                        subghz->rpc_ctx, RpcAppSystemErrorCodeInternalParse);
-                    rpc_system_app_set_error_text(
-                        subghz->rpc_ctx, "Error in protocol parameters description");
+                    subghz_scene_rpc_error(
+                        subghz,
+                        RpcAppSystemErrorCodeInternalParse,
+                        "Error in protocol parameters description");
                     break;
 
                 default:
@@ -82,15 +94,17 @@ bool subghz_scene_rpc_on_event(void* context, SceneManagerEvent event) {
                     break;
                 }
             }
-            rpc_system_app_confirm(subghz->rpc_ctx, result);
+            subghz_scene_rpc_confirm(subghz, result);
         } else if(event.event == SubGhzCustomEventSceneRpcButtonRelease) {
             bool result = false;
             if(state == SubGhzRpcStateTx) {
 
                 subghz_block_generic_global.endless_tx = false;
                 result = true;
+            } else if(state == SubGhzRpcStateIdle) {
+                result = true;
             }
-            rpc_system_app_confirm(subghz->rpc_ctx, result);
+            subghz_scene_rpc_confirm(subghz, result);
         } else if(event.event == SubGhzCustomEventSceneRpcLoad) {
             bool result = false;
             if(state == SubGhzRpcStateIdle) {
@@ -100,24 +114,29 @@ bool subghz_scene_rpc_on_event(void* context, SceneManagerEvent event) {
                         subghz->scene_manager, SubGhzSceneRpc, SubGhzRpcStateLoaded);
                     result = true;
                 } else {
-                    rpc_system_app_set_error_code(subghz->rpc_ctx, RpcAppSystemErrorCodeParseFile);
-                    rpc_system_app_set_error_text(subghz->rpc_ctx, "Cannot parse file");
+                    subghz_scene_rpc_error(
+                        subghz, RpcAppSystemErrorCodeParseFile, "Cannot parse file");
                 }
             }
-            rpc_system_app_confirm(subghz->rpc_ctx, result);
+            subghz_scene_rpc_confirm(subghz, result);
         }
     } else if(event.type == SceneManagerEventTypeTick) {
-
-        if(subghz_devices_is_async_complete_tx(subghz->txrx->radio_device)) {
-            bool result = false;
-            if(state == SubGhzRpcStateTx) {
+        if(state == SubGhzRpcStateTx &&
+           subghz_devices_is_async_complete_tx(subghz->txrx->radio_device)) {
+            bool restarted = false;
+            if(subghz_block_generic_global.endless_tx &&
+               subghz_get_load_type_file(subghz) == SubGhzLoadTypeFileRaw) {
+                restarted =
+                    subghz_txrx_tx_start(subghz->txrx, subghz_txrx_get_fff_data(subghz->txrx)) ==
+                    SubGhzTxRxStartTxStateOk;
+            }
+            if(!restarted) {
+                subghz_block_generic_global.endless_tx = false;
                 subghz_txrx_stop(subghz->txrx);
                 subghz_blink_stop(subghz);
-                result = true;
+                scene_manager_set_scene_state(
+                    subghz->scene_manager, SubGhzSceneRpc, SubGhzRpcStateIdle);
             }
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneRpc, SubGhzRpcStateIdle);
-            rpc_system_app_confirm(subghz->rpc_ctx, result);
         }
     }
     return consumed;
@@ -127,6 +146,7 @@ void subghz_scene_rpc_on_exit(void* context) {
     SubGhz* subghz = context;
 
     SubGhzRpcState state = scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneRpc);
+    subghz_block_generic_global.endless_tx = false;
     if(state == SubGhzRpcStateTx) {
         subghz_txrx_stop(subghz->txrx);
         subghz_blink_stop(subghz);

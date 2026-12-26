@@ -27,6 +27,7 @@
 #include "protocol/tagtinker_proto.h"
 #include "ir/tagtinker_ir.h"
 #include "nfc/tagtinker_nfc.h"
+#include "wifi/tagtinker_wifi.h"
 
 #define TAGTINKER_TAG          "TagTinker"
 #define TAGTINKER_DISPLAY_NAME "TagTinker"
@@ -91,7 +92,12 @@ typedef enum {
     TagTinkerViewWarning,
     TagTinkerViewTransmit,
     TagTinkerViewAbout,
+    TagTinkerViewWifiMessage,
 } TagTinkerView;
+
+#define TAGTINKER_EVT_WIFI_PROGRESS 0x301u
+#define TAGTINKER_EVT_WIFI_ERROR    0x302u
+#define TAGTINKER_EVT_WIFI_DONE     0x303u
 
 typedef struct {
     char name[TAGTINKER_TARGET_NAME_LEN + 1];
@@ -220,25 +226,17 @@ struct TagTinkerApp {
     bool ble_sync_last_compact_protocol;
     int8_t ble_sync_ready_target;
 
-    void* wifi;
+    TagTinkerWifi* wifi;
+    TagTinkerWifiPlugin* wifi_plugin;
+    View* wifi_msg_view;
+    bool wifi_msg_view_allocated;
+    bool launch_foxhub;
 
-    uint8_t  wifi_link_state;
-    int8_t   wifi_rssi;
-    char     wifi_ssid[33];
-    char     wifi_ip[20];
-    char     wifi_creds_ssid[33];
-    char     wifi_creds_pwd[65];
-
-    void*    wifi_plugins;
-    uint8_t  wifi_plugin_count;
-    bool     wifi_plugins_loading;
-    int8_t   wifi_selected_plugin;
-
-    char     wifi_progress_msg[64];
+    const char* wifi_progress_msg;
     uint8_t  wifi_progress_pct;
-    char     wifi_last_error[80];
+    char     wifi_popup_text[64];
+    char     wifi_last_error[64];
     bool     wifi_run_in_flight;
-    bool     wifi_result_ready;
 
     char     wifi_param_values[6][64];
 };
@@ -266,6 +264,7 @@ typedef enum {
     TagTinkerTargetDeleteTag,
 } TagTinkerTargetActionItem;
 
+void tagtinker_wifi_stop(TagTinkerApp* app);
 void tagtinker_target_refresh_profile(TagTinkerTarget* target);
 void tagtinker_target_set_default_name(TagTinkerApp* app, TagTinkerTarget* target);
 bool tagtinker_target_supports_graphics(const TagTinkerTarget* target);

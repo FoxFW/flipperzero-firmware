@@ -1,6 +1,7 @@
 #pragma once
 #include <toolbox/protocols/protocol_dict.h>
 #include "protocols/lfrfid_protocols.h"
+#include "lfrfid_write_targets.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -11,6 +12,7 @@ typedef enum {
     LFRFIDWorkerWriteProtocolCannotBeWritten,
     LFRFIDWorkerWriteFobCannotBeWritten,
     LFRFIDWorkerWriteTooLongToWrite,
+    LFRFIDWorkerWriteNoEnabledTarget,
 } LFRFIDWorkerWriteResult;
 
 typedef enum {
@@ -61,6 +63,8 @@ void lfrfid_worker_read_start(
     LFRFIDWorkerReadType type,
     LFRFIDWorkerReadCallback callback,
     void* context);
+
+void lfrfid_worker_set_write_targets(LFRFIDWorker* worker, LFRFIDWriteTargetMask mask);
 
 void lfrfid_worker_write_start(
     LFRFIDWorker* worker,

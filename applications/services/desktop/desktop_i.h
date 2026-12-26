@@ -67,6 +67,8 @@ struct Desktop {
 
     ViewPort* wifi_icon_viewport;
     FuriThread* wifi_recheck_thread;
+    volatile bool on_main_scene;
+    volatile uint32_t last_input_tick;
     bool wifi_connected;
     bool cc1101_connected;
 

@@ -1,6 +1,8 @@
 #include "../lfrfid_i.h"
 #include <toolbox/name_generator.h>
 
+#define TAG "LfRfidSaveName"
+
 void lfrfid_scene_save_name_on_enter(void* context) {
     LfRfid* app = context;
     TextInput* text_input = app->text_input;
@@ -50,13 +52,30 @@ bool lfrfid_scene_save_name_on_event(void* context, SceneManagerEvent event) {
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == LfRfidEventNext) {
             consumed = true;
-            if(!furi_string_empty(app->file_name)) {
-                lfrfid_delete_key(app);
-            }
+            FuriString* replaced_path = furi_string_alloc_set(app->file_path);
+            FuriString* replaced_name = furi_string_alloc_set(app->file_name);
+            const bool had_file = !furi_string_empty(app->file_name);
 
             furi_string_set(app->file_name, app->text_store);
 
-            if(lfrfid_save_key(app)) {
+            const bool saved = lfrfid_save_key(app);
+            if(saved) {
+                if(had_file && !storage_common_equivalent_path(
+                                   app->storage,
+                                   furi_string_get_cstr(replaced_path),
+                                   furi_string_get_cstr(app->file_path))) {
+                    if(!lfrfid_delete_key_file(app, replaced_path)) {
+                        FURI_LOG_E(TAG, "Failed to remove replaced key file");
+                    }
+                }
+            } else {
+                furi_string_set(app->file_path, replaced_path);
+                furi_string_set(app->file_name, replaced_name);
+            }
+            furi_string_free(replaced_name);
+            furi_string_free(replaced_path);
+
+            if(saved) {
                 scene_manager_next_scene(scene_manager, LfRfidSceneSaveSuccess);
             } else {
                 scene_manager_search_and_switch_to_previous_scene(

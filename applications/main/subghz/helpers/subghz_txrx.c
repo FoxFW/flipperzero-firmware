@@ -599,6 +599,8 @@ SubGhzTxRxStartTxState subghz_txrx_tx_start(SubGhzTxRx* instance, FlipperFormat*
 
     subghz_txrx_stop(instance);
 
+    instance->tx_from_internal_fff = (flipper_format == instance->fff_data);
+
     SubGhzTxRxStartTxState ret = SubGhzTxRxStartTxStateErrorParserOthers;
     FuriString* temp_str = furi_string_alloc();
     do {
@@ -692,7 +694,7 @@ static void subghz_txrx_tx_stop(SubGhzTxRx* instance) {
     subghz_transmitter_stop(instance->transmitter);
     subghz_transmitter_free(instance->transmitter);
 
-    if(instance->decoder_result &&
+    if(instance->tx_from_internal_fff && instance->decoder_result &&
        instance->decoder_result->protocol->type == SubGhzProtocolTypeDynamic) {
         if(instance->need_save_callback) {
             instance->need_save_callback(instance->need_save_context);
@@ -983,8 +985,6 @@ void subghz_txrx_speaker_on(SubGhzTxRx* instance) {
             if(!instance->debug_pin_state) {
                 subghz_devices_set_async_mirror_pin(instance->radio_device, &gpio_speaker);
             }
-        } else {
-            instance->speaker_state = SubGhzSpeakerStateDisable;
         }
     }
 }

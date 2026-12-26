@@ -102,8 +102,11 @@ static const char* ndef_uri_prepends[] = {
     [0x23] = "urn:nfc:",
 };
 
+#define NDEF_SMART_POSTER_MAX_DEPTH (8)
+
 typedef struct {
     FuriString* output;
+    uint8_t smart_poster_depth;
 #if NDEF_PROTO == NDEF_PROTO_RAW
     struct {
         const uint8_t* data;
@@ -547,8 +550,15 @@ bool ndef_parse_record(
     switch(tnf) {
     case NdefTnfWellKnownType:
         if(strncmp("Sp", type, type_len) == 0) {
+            if(ndef->smart_poster_depth >= NDEF_SMART_POSTER_MAX_DEPTH) {
+                furi_string_cat(ndef->output, "SmartPoster\nNesting too deep\n\n");
+                return false;
+            }
             furi_string_cat(ndef->output, "SmartPoster\nContained records below\n\n");
-            return ndef_parse_message(ndef, pos, len, 0, true);
+            ndef->smart_poster_depth++;
+            bool parsed = ndef_parse_message(ndef, pos, len, 0, true);
+            ndef->smart_poster_depth--;
+            return parsed;
         } else if(strncmp("U", type, type_len) == 0) {
             return ndef_parse_uri(ndef, pos, len);
         } else if(strncmp("T", type, type_len) == 0) {
@@ -747,7 +757,8 @@ static bool ndef_ul_parse(const NfcDevice* device, FuriString* parsed_data) {
        data->type != MfUltralightTypeNTAG215 && data->type != MfUltralightTypeNTAG216 &&
        data->type != MfUltralightTypeNTAGI2C1K && data->type != MfUltralightTypeNTAGI2C2K &&
        data->type != MfUltralightTypeNTAGI2CPlus1K &&
-       data->type != MfUltralightTypeNTAGI2CPlus2K) {
+       data->type != MfUltralightTypeNTAGI2CPlus2K &&
+       data->type != MfUltralightTypeUltralightAES) {
         return false;
     }
 
@@ -901,11 +912,11 @@ static bool ndef_slix_parse(const NfcDevice* device, FuriString* parsed_data) {
     const Iso15693_3Data* data = nfc_device_get_data(device, NfcProtocolIso15693_3);
     const uint8_t block_size = iso15693_3_get_block_size(data);
     const uint16_t block_count = iso15693_3_get_block_count(data);
-    const uint8_t* blocks = simple_array_cget_data(data->block_data);
 
-    if(block_size != SLIX_BLOCK_SIZE) {
+    if(block_size != SLIX_BLOCK_SIZE || block_count == 0) {
         return false;
     }
+    const uint8_t* blocks = simple_array_cget_data(data->block_data);
 
     struct {
         uint8_t nfc_magic_number;
@@ -916,6 +927,7 @@ static bool ndef_slix_parse(const NfcDevice* device, FuriString* parsed_data) {
     }* cc = (void*)&blocks[0 * block_size];
     if(cc->nfc_magic_number != 0xE1) return false;
     if(cc->document_version_number != 0x4) return false;
+    if(cc->data_area_size == 0) return false;
 
     const uint8_t* start = &blocks[1 * block_size];
     const uint8_t* end = blocks + (cc->data_area_size * 8);

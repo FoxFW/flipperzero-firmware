@@ -161,6 +161,40 @@ void wifi_render_menu(App* app, MenuContext ctx) {
     }
 }
 
+static const char* wifi_find_field(const char* line, const char* key) {
+    return strstr(line, key);
+}
+
+static bool wifi_parse_int_field(const char* line, const char* key, int* out) {
+    const char* p = wifi_find_field(line, key);
+    if(!p) return false;
+    p += strlen(key);
+    *out = atoi(p);
+    return true;
+}
+
+static bool wifi_parse_quoted_field(const char* line, const char* key, char* out, size_t cap) {
+    const char* p = wifi_find_field(line, key);
+    if(!p) return false;
+    p += strlen(key);
+    if(*p != '"') return false;
+    p++;
+    size_t i = 0;
+    while(*p && *p != '"' && i < cap - 1) out[i++] = *p++;
+    out[i] = '\0';
+    return true;
+}
+
+static bool wifi_parse_word_field(const char* line, const char* key, char* out, size_t cap) {
+    const char* p = wifi_find_field(line, key);
+    if(!p) return false;
+    p += strlen(key);
+    size_t i = 0;
+    while(*p && *p != ' ' && i < cap - 1) out[i++] = *p++;
+    out[i] = '\0';
+    return i > 0;
+}
+
 static void wifi_scan_and_merge(App* app, bool include_saved_out_of_range) {
     app->network_count = 0;
 
@@ -180,21 +214,18 @@ static void wifi_scan_and_merge(App* app, bool include_saved_out_of_range) {
         int idx = -1;
         char ssid[FOX_WIFI_SSID_MAX] = {0};
         int rssi = 0;
-        char enc[16] = {0};
 
-        int matched = sscanf(
-            msg.line,
-            "AP:%d ssid:\"%32[^\"]\" bssid:%*s ch:%*d rssi:%d enc:%15s",
-            &idx,
-            ssid,
-            &rssi,
-            enc);
-        if(matched == 4 && app->network_count < FOX_WIFI_NETWORK_MAX) {
+        bool parsed = wifi_parse_int_field(msg.line, "AP:", &idx) &&
+                      wifi_parse_quoted_field(msg.line, "ssid:", ssid, sizeof(ssid)) &&
+                      wifi_parse_int_field(msg.line, "rssi:", &rssi);
+        const char* enc_p = wifi_find_field(msg.line, "enc:");
+
+        if(parsed && ssid[0] != '\0' && app->network_count < FOX_WIFI_NETWORK_MAX) {
             FoxWifiNetwork* n = &app->networks[app->network_count];
             strncpy(n->ssid, ssid, sizeof(n->ssid) - 1);
             n->ssid[sizeof(n->ssid) - 1] = '\0';
             n->rssi = rssi;
-            n->secure = (strcmp(enc, "OPEN") != 0);
+            n->secure = (enc_p != NULL) ? (strncmp(enc_p + 4, "OPEN", 4) != 0) : true;
             n->saved = false;
             n->scan_index = idx;
             app->network_count++;
@@ -452,8 +483,9 @@ static void station_scan(App* app) {
         char mac[FOX_STATION_MAC_MAX] = {0};
         int rssi = 0;
 
-        int matched = sscanf(msg.line, "STA:%*d mac:%17s rssi:%d", mac, &rssi);
-        if(matched == 2) {
+        bool parsed = wifi_parse_word_field(msg.line, "mac:", mac, sizeof(mac)) &&
+                      wifi_parse_int_field(msg.line, "rssi:", &rssi);
+        if(parsed) {
             FoxStation* s = &app->stations[app->station_count];
             strncpy(s->mac, mac, sizeof(s->mac) - 1);
             s->mac[sizeof(s->mac) - 1] = '\0';

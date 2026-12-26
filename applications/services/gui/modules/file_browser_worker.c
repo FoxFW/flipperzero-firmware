@@ -224,6 +224,15 @@ static bool browser_folder_init(
     return state;
 }
 
+static void browser_load_aborted(BrowserWorker* browser, uint32_t offset) {
+    if(browser->list_load_cb) {
+        browser->list_load_cb(browser->cb_ctx, offset);
+    }
+    if(browser->list_item_cb) {
+        browser->list_item_cb(browser->cb_ctx, NULL, 0, false, true);
+    }
+}
+
 static bool browser_folder_load_chunked(
     BrowserWorker* browser,
     FuriString* path,
@@ -242,6 +251,7 @@ static bool browser_folder_load_chunked(
 
     do {
         if(!storage_dir_open(directory, furi_string_get_cstr(path))) {
+            browser_load_aborted(browser, 0);
             break;
         }
 
@@ -260,6 +270,7 @@ static bool browser_folder_load_chunked(
             }
         }
         if(items_cnt != offset) {
+            browser_load_aborted(browser, offset);
             break;
         }
 
@@ -320,6 +331,7 @@ static bool browser_folder_load_full(BrowserWorker* browser, FuriString* path) {
     bool ret = false;
     do {
         if(!storage_dir_open(directory, furi_string_get_cstr(path))) {
+            browser_load_aborted(browser, 0);
             break;
         }
         if(browser->list_load_cb) {

@@ -48,6 +48,10 @@ void onewire_host_set_timings_default(OneWireHost* host);
 
 void onewire_host_set_timings_tm01x(OneWireHost* host);
 
+void onewire_host_set_timings_short_write_0(OneWireHost* host);
+
+bool onewire_host_wait_for_low(OneWireHost* host, uint32_t timeout_us);
+
 #ifdef __cplusplus
 }
 #endif

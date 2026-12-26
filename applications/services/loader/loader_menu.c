@@ -45,7 +45,7 @@ LoaderMenu* loader_menu_alloc(void (*closed_cb)(void*), void* context) {
     loader_menu->closed_cb = closed_cb;
     loader_menu->context = context;
     loader_menu->built_lock = api_lock_alloc_locked();
-    loader_menu->thread = furi_thread_alloc_ex(TAG, 1024, loader_menu_thread, loader_menu);
+    loader_menu->thread = furi_thread_alloc_ex(TAG, 1792, loader_menu_thread, loader_menu);
     furi_thread_start(loader_menu->thread);
     api_lock_wait_unlock(loader_menu->built_lock);
     return loader_menu;

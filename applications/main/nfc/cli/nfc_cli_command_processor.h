@@ -8,6 +8,8 @@ typedef struct NfcCliProcessorContext NfcCliProcessorContext;
 NfcCliProcessorContext* nfc_cli_command_processor_alloc(Nfc* nfc);
 void nfc_cli_command_processor_free(NfcCliProcessorContext* instance);
 
+void nfc_cli_command_processor_release_action(NfcCliProcessorContext* instance);
+
 void nfc_cli_command_processor_run(
     const NfcCliCommandDescriptor* cmd,
     PipeSide* pipe,

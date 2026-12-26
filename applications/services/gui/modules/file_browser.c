@@ -77,8 +77,10 @@ static void BrowserItem_t_set(BrowserItem_t* obj, const BrowserItem_t* src) {
     furi_string_set(obj->path, src->path);
     furi_string_set(obj->display_name, src->display_name);
     if(src->custom_icon_data) {
+        if(!obj->custom_icon_data) obj->custom_icon_data = malloc(CUSTOM_ICON_MAX_SIZE);
         memcpy(obj->custom_icon_data, src->custom_icon_data, CUSTOM_ICON_MAX_SIZE);
-    } else {
+    } else if(obj->custom_icon_data) {
+        free(obj->custom_icon_data);
         obj->custom_icon_data = NULL;
     }
 }
@@ -475,6 +477,7 @@ static void browser_list_item_cb(
     FileBrowser* browser = (FileBrowser*)context;
 
     BrowserItem_t item;
+    uint8_t* icon_buffer = NULL;
     item.custom_icon_data = NULL;
     item.unsorted_idx = idx;
     item.item_size = 0;
@@ -497,13 +500,13 @@ static void browser_list_item_cb(
                 furi_record_close(RECORD_STORAGE);
             }
             if(browser->item_callback) {
-                item.custom_icon_data = malloc(CUSTOM_ICON_MAX_SIZE);
+                icon_buffer = malloc(CUSTOM_ICON_MAX_SIZE);
+                item.custom_icon_data = icon_buffer;
                 if(!browser->item_callback(
                        item_path,
                        browser->item_context,
                        &item.custom_icon_data,
                        item.display_name)) {
-                    free(item.custom_icon_data);
                     item.custom_icon_data = NULL;
                 }
             }
@@ -526,8 +529,8 @@ static void browser_list_item_cb(
             false);
         furi_string_free(item.display_name);
         furi_string_free(item.path);
-        if(item.custom_icon_data) {
-            free(item.custom_icon_data);
+        if(icon_buffer) {
+            free(icon_buffer);
         }
     } else {
         with_view_model(
@@ -536,7 +539,8 @@ static void browser_list_item_cb(
             {
                 if(model->item_cnt <= BROWSER_SORT_THRESHOLD) {
                     FuriString* selected = NULL;
-                    if(model->item_idx > 0) {
+                    if(model->item_idx > 0 &&
+                       (size_t)model->item_idx < items_array_size(model->items)) {
                         selected = furi_string_alloc_set(
                             items_array_get(model->items, model->item_idx)->path);
                     }
@@ -547,7 +551,7 @@ static void browser_list_item_cb(
                     items_array_sort(model->items);
 
                     if(selected != NULL) {
-                        for(uint32_t i = 0; i < model->item_cnt; i++) {
+                        for(uint32_t i = 0; i < items_array_size(model->items); i++) {
                             if(!furi_string_cmp(items_array_get(model->items, i)->path, selected)) {
                                 model->item_idx = i;
                                 break;

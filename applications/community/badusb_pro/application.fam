@@ -4,6 +4,7 @@ App(
     apptype=FlipperAppType.EXTERNAL,
     entry_point="badusb_pro_app",
     stack_size=4 * 1024,
+    resources="resources",
     fap_category="USB",
     fap_version=(1, 0),
     fap_icon="badusb_pro.png",

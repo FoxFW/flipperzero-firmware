@@ -1,5 +1,4 @@
 #include "gen2_poller_i.h"
-#include <nfc/helpers/nfc_data_generator.h>
 
 #include <furi/furi.h>
 

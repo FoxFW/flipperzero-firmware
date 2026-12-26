@@ -10,7 +10,13 @@ void ibutton_scene_write_success_on_enter(void* context) {
     iButton* ibutton = context;
     Popup* popup = ibutton->popup;
 
-    popup_set_text(popup, "Successfully written!", 64, 32, AlignCenter, AlignCenter);
+    const char* chip = ibutton_worker_get_write_chip_name(ibutton->worker);
+    if(chip[0] != '\0') {
+        snprintf(ibutton->text_store, IBUTTON_TEXT_STORE_SIZE, "Written to\n%s!", chip);
+        popup_set_text(popup, ibutton->text_store, 64, 32, AlignCenter, AlignCenter);
+    } else {
+        popup_set_text(popup, "Successfully written!", 64, 32, AlignCenter, AlignCenter);
+    }
 
     popup_set_callback(popup, ibutton_scene_write_success_popup_callback);
     popup_set_context(popup, ibutton);

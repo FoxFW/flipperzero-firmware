@@ -2,8 +2,10 @@
 #include <furi_hal.h>
 #include "lfrfid_i.h"
 #include "lfrfid_worker_i.h"
+#include "lfrfid_read_votes.h"
 #include "tools/t5577.h"
 #include "tools/hitagmicro.h"
+#include "tools/hitags.h"
 #include <toolbox/pulse_protocols/pulse_glue.h>
 #include "tools/buffer_stream.h"
 #include "tools/varint_pair.h"
@@ -135,7 +137,10 @@ static LFRFIDWorkerReadState lfrfid_worker_read_internal(
     *result_protocol = PROTOCOL_NO;
     ProtocolId last_protocol = PROTOCOL_NO;
     size_t last_size = protocol_dict_get_max_data_size(worker->protocols);
-    uint8_t* last_data = malloc(last_size);
+    LFRFIDReadVotes votes = {
+        .data = malloc(last_size * LFRFID_READ_VOTES_MAX),
+        .data_size = last_size,
+    };
     uint8_t* protocol_data = malloc(last_size);
     size_t last_read_count = 0;
 
@@ -234,27 +239,25 @@ static LFRFIDWorkerReadState lfrfid_worker_read_internal(
                     protocol_dict_get_data(
                         worker->protocols, protocol, protocol_data, protocol_data_size);
 
-                    if(protocol == last_protocol &&
-                       memcmp(last_data, protocol_data, protocol_data_size) == 0) {
-                        last_read_count = last_read_count + 1;
-
-                        size_t validation_count =
-                            protocol_dict_get_validate_count(worker->protocols, protocol);
-
-                        if(last_read_count >= validation_count) {
-                            state = LFRFIDWorkerReadOK;
-                            *result_protocol = protocol;
-                            break;
-                        }
-                    } else {
+                    if(protocol != last_protocol) {
                         if(last_protocol == PROTOCOL_NO && worker->read_cb) {
                             worker->read_cb(
                                 LFRFIDWorkerReadSenseCardStart, protocol, worker->cb_ctx);
                         }
 
                         last_protocol = protocol;
-                        memcpy(last_data, protocol_data, protocol_data_size);
-                        last_read_count = 0;
+                        lfrfid_read_votes_reset(&votes);
+                    }
+
+                    last_read_count =
+                        lfrfid_read_votes_add(&votes, protocol, protocol_data, protocol_data_size);
+
+                    if(last_read_count > 0 &&
+                       last_read_count >=
+                           protocol_dict_get_validate_count(worker->protocols, protocol)) {
+                        state = LFRFIDWorkerReadOK;
+                        *result_protocol = protocol;
+                        break;
                     }
 
                     if(furi_log_get_level() >= FuriLogLevelDebug) {
@@ -316,7 +319,7 @@ static LFRFIDWorkerReadState lfrfid_worker_read_internal(
     buffer_stream_free(ctx.stream);
 
     free(protocol_data);
-    free(last_data);
+    free(votes.data);
 
 #ifdef LFRFID_WORKER_READ_DEBUG_GPIO
     furi_hal_gpio_write(LFRFID_WORKER_READ_DEBUG_GPIO_VALUE, false);
@@ -484,6 +487,10 @@ static void lfrfid_worker_mode_emulate_process(LFRFIDWorker* worker) {
     pulse_glue_free(pulse_glue);
 }
 
+static bool lfrfid_worker_write_aborted(void* context) {
+    return lfrfid_worker_check_for_stop(context);
+}
+
 static void lfrfid_worker_mode_write_process(LFRFIDWorker* worker) {
     LFRFIDProtocol protocol = worker->protocol;
     LFRFIDWriteRequest* request = malloc(sizeof(LFRFIDWriteRequest));
@@ -498,30 +505,26 @@ static void lfrfid_worker_mode_write_process(LFRFIDWorker* worker) {
 
     protocol_dict_get_data(worker->protocols, protocol, verify_data, data_size);
 
-    while(!lfrfid_worker_check_for_stop(worker)) {
+    const LFRFIDWriteTargetMask supported =
+        lfrfid_write_targets_supported(worker->protocols, protocol);
+    const LFRFIDWriteTargetMask targets = supported & worker->write_targets;
+    if(targets == 0 && worker->write_cb) {
+        worker->write_cb(
+            supported ? LFRFIDWorkerWriteNoEnabledTarget :
+                        LFRFIDWorkerWriteProtocolCannotBeWritten,
+            worker->cb_ctx);
+    }
+
+    while(targets != 0 && !lfrfid_worker_check_for_stop(worker)) {
         FURI_LOG_D(TAG, "Data write");
         furi_delay_ms(5);
-        uint16_t skips = 0;
-        for(size_t i = 0; i < LFRFIDWriteTypeMax; i++) {
+        for(LFRFIDWriteTarget target = 0; target < LFRFIDWriteTargetMax; target++) {
+            if(!(targets & LFRFID_WRITE_TARGET_BIT(target))) continue;
+
             memset(request, 0, sizeof(LFRFIDWriteRequest));
-            LFRFIDWriteType write_type = i;
-            request->write_type = write_type;
-
+            request->write_type = lfrfid_write_target_type(target);
             protocol_dict_set_data(worker->protocols, protocol, verify_data, data_size);
-
-            bool can_be_written =
-                protocol_dict_get_write_data(worker->protocols, protocol, request);
-
-            if(!can_be_written) {
-                skips++;
-                if(skips == LFRFIDWriteTypeMax) {
-                    if(worker->write_cb) {
-                        worker->write_cb(LFRFIDWorkerWriteProtocolCannotBeWritten, worker->cb_ctx);
-                    }
-                    break;
-                }
-                continue;
-            }
+            if(!protocol_dict_get_write_data(worker->protocols, protocol, request)) continue;
 
             memset(read_data, 0, data_size);
 
@@ -530,12 +533,14 @@ static void lfrfid_worker_mode_write_process(LFRFIDWorker* worker) {
             } else if(request->write_type == LFRFIDWriteTypeEM4305) {
                 em4305_write(&request->em4305);
             } else if(request->write_type == LFRFIDWriteTypeHitagMicro) {
-
-                for(uint8_t variant = 0; variant < HitagMicroVariantCount; variant++) {
-                    hitagmicro_write(&request->hitagmicro, hitagmicro_variant_password(variant));
+                hitagmicro_write(
+                    &request->hitagmicro,
+                    hitagmicro_variant_password(lfrfid_write_target_variant(target)));
+            } else if(request->write_type == LFRFIDWriteTypeHitagS) {
+                uint8_t uid[LFRFID_HITAGS_UID_SIZE];
+                if(hitags_read_uid(uid, lfrfid_worker_write_aborted, worker)) {
+                    hitags_write(&request->hitags, uid);
                 }
-            } else {
-                furi_crash("Unknown write type");
             }
         }
         ProtocolId read_result = PROTOCOL_NO;

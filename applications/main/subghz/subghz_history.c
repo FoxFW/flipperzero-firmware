@@ -679,6 +679,7 @@ typedef struct {
 static const SubGhzHistoryPriorityRule subghz_history_priority_rules[] = {
     {"PSA GROUP", "PSA OLD"},
     {"Honda V5", "Honda V9"},
+    {"Honda V5", "Renault V3"},
     {"VAG GROUP", "Fiat Multi"},
     {"VAG GROUP", "PSA OLD"},
     {"BMW/Mini V3", "PSA GROUP"},

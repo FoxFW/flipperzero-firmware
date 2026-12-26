@@ -12,18 +12,8 @@
 typedef struct {
     File*    file;
     Storage* storage;
-    uint16_t width;
-    uint16_t height;
-    uint8_t  planes;
-    uint8_t  accent_r;
-    uint8_t  accent_g;
-    uint8_t  accent_b;
-    uint16_t row_stride;
+    uint32_t pixel_size;
     uint32_t bytes_written;
-
-    uint8_t* pixel_buf;
-    size_t   pixel_size;
-    size_t   plane_size;
 } TagTinkerWifiBmpWriter;
 
 bool tagtinker_wifi_bmp_open(TagTinkerWifiBmpWriter* w,

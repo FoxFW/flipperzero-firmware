@@ -8,7 +8,6 @@
 typedef struct {
     RpcSession* session;
     Gps* gps;
-    PB_Main* request;
 } RpcGps;
 
 static void rpc_gps_send_request(
@@ -18,7 +17,7 @@ static void rpc_gps_send_request(
     void* context) {
     RpcGps* rpc_gps = context;
 
-    PB_Main* request = rpc_gps->request;
+    PB_Main* request = malloc(sizeof(PB_Main));
     memset(request, 0, sizeof(PB_Main));
     request->command_status = PB_CommandStatus_OK;
 
@@ -47,6 +46,7 @@ static void rpc_gps_send_request(
     }
 
     rpc_send(rpc_gps->session, request);
+    free(request);
 }
 
 static void rpc_gps_on_location(const PB_Main* request, void* context) {
@@ -99,7 +99,6 @@ void* rpc_gps_alloc(RpcSession* session) {
     RpcGps* rpc_gps = malloc(sizeof(RpcGps));
     rpc_gps->session = session;
     rpc_gps->gps = furi_record_open(RECORD_GPS);
-    rpc_gps->request = malloc(sizeof(PB_Main));
 
     RpcHandler rpc_handler = {
         .message_handler = rpc_gps_on_location,
@@ -122,7 +121,6 @@ void rpc_gps_free(void* context) {
 
     rpc_gps->session = NULL;
     furi_kernel_lock();
-    free(rpc_gps->request);
     free(rpc_gps);
     furi_kernel_unlock();
 }

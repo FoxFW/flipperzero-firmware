@@ -1,4 +1,5 @@
 #include "iso14443_3a_listener_i.h"
+#include "iso14443_3a_i.h"
 
 #include "nfc/protocols/nfc_listener_base.h"
 #include "nfc/helpers/iso14443_crc.h"
@@ -8,7 +9,7 @@
 
 #define TAG "Iso14443_3aListener"
 
-#define ISO14443_3A_LISTENER_MAX_BUFFER_SIZE (256)
+#define ISO14443_3A_LISTENER_MAX_BUFFER_SIZE (256 + ISO14443_CRC_SIZE)
 
 static bool iso14443_3a_listener_halt_received(BitBuffer* buf) {
     bool halt_cmd_received = false;
@@ -39,12 +40,15 @@ Iso14443_3aListener* iso14443_3a_listener_alloc(Nfc* nfc, Iso14443_3aData* data)
 
     nfc_set_fdt_listen_fc(instance->nfc, ISO14443_3A_FDT_LISTEN_FC);
     nfc_config(instance->nfc, NfcModeListener, NfcTechIso14443a);
-    nfc_iso14443a_listener_set_col_res_data(
+    const uint8_t sak_cl1 =
+        iso14443_3a_sak_cl1_is_valid(instance->data->sak_cl1) ? instance->data->sak_cl1 : 0;
+    nfc_iso14443a_listener_set_col_res_data_ex(
         instance->nfc,
         instance->data->uid,
         instance->data->uid_len,
         instance->data->atqa,
-        instance->data->sak);
+        instance->data->sak,
+        sak_cl1);
 
     return instance;
 }
@@ -95,11 +99,14 @@ NfcCommand iso14443_3a_listener_run(NfcGenericEvent event, void* context) {
         command = NfcCommandSleep;
     } else if(nfc_event->type == NfcEventTypeRxEnd) {
         if(iso14443_3a_listener_halt_received(nfc_event->data.buffer)) {
+            command = NfcCommandHalt;
             if(instance->callback) {
                 instance->iso14443_3a_event.type = Iso14443_3aListenerEventTypeHalted;
-                instance->callback(instance->generic_event, instance->context);
+                if(instance->callback(instance->generic_event, instance->context) !=
+                   NfcCommandHalt) {
+                    command = NfcCommandSleep;
+                }
             }
-            command = NfcCommandSleep;
         } else {
             if(iso14443_crc_check(Iso14443CrcTypeA, nfc_event->data.buffer)) {
                 instance->iso14443_3a_event.type =

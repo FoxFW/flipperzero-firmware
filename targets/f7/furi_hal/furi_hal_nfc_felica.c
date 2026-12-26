@@ -132,7 +132,7 @@ static FuriHalNfcError furi_hal_nfc_felica_listener_init(const FuriHalSpiBusHand
 }
 
 static FuriHalNfcError furi_hal_nfc_felica_listener_deinit(const FuriHalSpiBusHandle* handle) {
-    UNUSED(handle);
+    furi_hal_nfc_chip_setup(handle);
     return FuriHalNfcErrorNone;
 }
 
@@ -147,7 +147,7 @@ FuriHalNfcError furi_hal_nfc_felica_listener_tx(
     const FuriHalSpiBusHandle* handle,
     const uint8_t* tx_data,
     size_t tx_bits) {
-    furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits);
+    furi_hal_nfc_listener_tx_check_field(furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits));
     return FuriHalNfcErrorNone;
 }
 

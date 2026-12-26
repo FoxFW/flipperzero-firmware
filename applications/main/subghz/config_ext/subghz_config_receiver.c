@@ -328,9 +328,19 @@ static void rc_set_rssi_adaptive(VariableItem* item) {
 
 static void rc_set_raw_threshold_rssi(VariableItem* item) {
     uint8_t index = variable_item_get_current_value_index(item);
+    SubGhzLastSettings* last = g_api->get_last_settings(g_api->ctx);
+    if(g_api->is_read_raw_mode(g_api->ctx)) {
+        if(index == 0) {
+            variable_item_set_current_value_text(item, "Auto");
+            last->readraw_rssi_adaptive = 1;
+            return;
+        }
+        last->readraw_rssi_adaptive = 0;
+        index--;
+    }
     variable_item_set_current_value_text(item, raw_threshold_rssi_text[index]);
     g_api->threshold_rssi_set(g_api->ctx, raw_threshold_rssi_value[index]);
-    g_api->get_last_settings(g_api->ctx)->rssi = raw_threshold_rssi_value[index];
+    last->rssi = raw_threshold_rssi_value[index];
 }
 
 static void rc_set_ignore_filter(VariableItem* item, SubGhzProtocolFlag flag) {
@@ -502,16 +512,28 @@ static void rc_plugin_on_enter(void) {
     }
 
     item = variable_item_list_add(
-        list, "RSSI Threshold:", RAW_THRESHOLD_RSSI_COUNT, rc_set_raw_threshold_rssi, NULL);
+        list,
+        "RSSI Threshold:",
+        read_raw ? RAW_THRESHOLD_RSSI_COUNT + 1 : RAW_THRESHOLD_RSSI_COUNT,
+        rc_set_raw_threshold_rssi,
+        NULL);
     value_index = (uint8_t)value_index_float(
         g_api->threshold_rssi_get(g_api->ctx), raw_threshold_rssi_value, RAW_THRESHOLD_RSSI_COUNT);
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, raw_threshold_rssi_text[value_index]);
+    if(read_raw && last->readraw_rssi_adaptive) {
+        variable_item_set_current_value_index(item, 0);
+        variable_item_set_current_value_text(item, "Auto");
+    } else {
+        variable_item_set_current_value_index(item, (uint8_t)(read_raw ? value_index + 1 : value_index));
+        variable_item_set_current_value_text(item, raw_threshold_rssi_text[value_index]);
+    }
 
-    item = variable_item_list_add(list, "Adaptive RSSI", COMBO_BOX_COUNT, rc_set_rssi_adaptive, NULL);
-    value_index = (read_raw ? last->readraw_rssi_adaptive : last->read_rssi_adaptive) ? 1 : 0;
-    variable_item_set_current_value_index(item, value_index);
-    variable_item_set_current_value_text(item, combobox_text[value_index]);
+    if(!read_raw) {
+        item = variable_item_list_add(
+            list, "Auto Noise Floor", COMBO_BOX_COUNT, rc_set_rssi_adaptive, NULL);
+        value_index = last->read_rssi_adaptive ? 1 : 0;
+        variable_item_set_current_value_index(item, value_index);
+        variable_item_set_current_value_text(item, combobox_text[value_index]);
+    }
 
     if(!read_raw) {
         item = variable_item_list_add(list, "Bin RAW", COMBO_BOX_COUNT, rc_set_bin_raw, NULL);

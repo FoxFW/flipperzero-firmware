@@ -12,7 +12,7 @@
 #define FELICA_MANUFACTURE_ID        "Manufacture id"
 #define FELICA_MANUFACTURE_PARAMETER "Manufacture parameter"
 
-static const uint32_t felica_data_format_version = 3;
+static const uint32_t felica_data_format_version = 4;
 
 typedef enum {
     FelicaMACTypeRead,
@@ -132,7 +132,7 @@ bool felica_load(FelicaData* data, FlipperFormat* ff, uint32_t version) {
             uint32_t blocks_read = 0;
             if(!flipper_format_read_uint32(ff, "Blocks total", &blocks_total, 1)) break;
             if(!flipper_format_read_uint32(ff, "Blocks read", &blocks_read, 1)) break;
-            if((blocks_total > FELICA_BLOCKS_TOTAL_COUNT) || (blocks_read > blocks_total)) {
+            if(blocks_total > FELICA_BLOCKS_TOTAL_COUNT || blocks_read > blocks_total) {
                 parsed = false;
                 break;
             }
@@ -154,6 +154,7 @@ bool felica_load(FelicaData* data, FlipperFormat* ff, uint32_t version) {
     case FelicaStandard:
 
         const bool has_key_versions = data_format_version >= 3;
+        const bool has_system_key_version = data_format_version >= 4;
 
         uint32_t systems_total = 0;
         if(!flipper_format_read_uint32(ff, "System found", &systems_total, 1)) break;
@@ -174,12 +175,16 @@ bool felica_load(FelicaData* data, FlipperFormat* ff, uint32_t version) {
 
             system->key_version = FELICA_KEY_VERSION_UNKNOWN;
             if(has_key_versions) {
+                uint16_t stored_key_version = FELICA_KEY_VERSION_UNKNOWN;
                 if(sscanf(
                        furi_string_get_cstr(str_data_buffer),
                        "%04hX | Key version %04hX |",
                        &system_code,
-                       &system->key_version) != 2) {
+                       &stored_key_version) != 2) {
                     break;
+                }
+                if(has_system_key_version) {
+                    system->key_version = stored_key_version;
                 }
             } else {
                 if(sscanf(furi_string_get_cstr(str_data_buffer), "%04hX", &system_code) != 1) {
@@ -218,7 +223,6 @@ bool felica_load(FelicaData* data, FlipperFormat* ff, uint32_t version) {
                             break;
                         }
                     } else {
-
                         area->end_code = FELICA_AREA_END_CODE_UNKNOWN;
                         area->key_version = FELICA_KEY_VERSION_UNKNOWN;
                         if(sscanf(
@@ -333,7 +337,6 @@ bool felica_save(const FelicaData* data, FlipperFormat* ff) {
     FuriString* str_data_buffer = furi_string_alloc();
     FuriString* str_key_buffer = furi_string_alloc();
     do {
-
         if(!flipper_format_write_comment_cstr(ff, FELICA_PROTOCOL_NAME " specific data")) break;
         if(!flipper_format_write_uint32(
                ff, FELICA_DATA_FORMAT_VERSION, &felica_data_format_version, 1))
@@ -499,7 +502,7 @@ bool felica_is_equal(const FelicaData* data, const FelicaData* other) {
            memcmp(data->pmm.data, other->pmm.data, sizeof(FelicaPMm)) == 0 &&
            data->blocks_total == other->blocks_total && data->blocks_read == other->blocks_read &&
            memcmp(&data->data, &other->data, sizeof(data->data)) == 0 &&
-           simple_array_is_equal(data->systems, other->systems);
+           felica_system_array_is_equal(data->systems, other->systems);
 }
 
 const char* felica_get_device_name(const FelicaData* data, NfcDeviceNameType name_type) {
@@ -739,11 +742,9 @@ void felica_write_directory_tree(const FelicaSystem* system, FuriString* str) {
 }
 
 void felica_get_workflow_type(FelicaData* data) {
-
     uint8_t rom_type = data->pmm.data[0];
     uint8_t workflow_type = data->pmm.data[1];
     if(workflow_type <= 0x48) {
-
         data->workflow_type = FelicaStandard;
     } else {
         switch(workflow_type) {
@@ -772,12 +773,10 @@ void felica_get_workflow_type(FelicaData* data) {
 }
 
 void felica_get_ic_name(const FelicaData* data, FuriString* ic_name) {
-
     uint8_t rom_type = data->pmm.data[0];
     uint8_t ic_type = data->pmm.data[1];
 
     switch(ic_type) {
-
     case 0x00:
         furi_string_set_str(ic_name, "FeliCa Standard RC-S830");
         break;

@@ -36,6 +36,7 @@ typedef enum {
     NfcCommandReset,
     NfcCommandStop,
     NfcCommandSleep,
+    NfcCommandHalt,
 } NfcCommand;
 
 typedef NfcCommand (*NfcEventCallback)(NfcEvent event, void* context);
@@ -115,12 +116,22 @@ NfcError nfc_iso14443a_poller_trx_custom_parity(
 
 NfcError nfc_iso14443a_listener_tx_custom_parity(Nfc* instance, const BitBuffer* tx_buffer);
 
+bool nfc_iso14443a_listener_is_woken_from_halt(Nfc* instance);
+
 NfcError nfc_iso14443a_listener_set_col_res_data(
     Nfc* instance,
     uint8_t* uid,
     uint8_t uid_len,
     uint8_t* atqa,
     uint8_t sak);
+
+NfcError nfc_iso14443a_listener_set_col_res_data_ex(
+    Nfc* instance,
+    uint8_t* uid,
+    uint8_t uid_len,
+    uint8_t* atqa,
+    uint8_t sak,
+    uint8_t sak_cl1);
 
 NfcError nfc_felica_listener_set_sensf_res_data(
     Nfc* instance,

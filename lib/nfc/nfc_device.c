@@ -202,6 +202,8 @@ bool nfc_device_save(NfcDevice* instance, const char* path) {
 
         if(!nfc_device_get_base(instance->protocol)->save(instance->protocol_data, ff)) break;
 
+        if(!flipper_format_buffered_file_close(ff)) break;
+
         saved = true;
     } while(false);
 

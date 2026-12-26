@@ -25,7 +25,7 @@ struct SubGhzProtocolDecoderCameTwee {
     ManchesterState manchester_saved_state;
 };
 
-static const uint32_t came_twee_magic_numbers_xor[15] = {
+static const uint32_t came_twee_magic_numbers_xor[16] = {
     0x0E0E0E00,
     0x1D1D1D11,
     0x2C2C2C22,
@@ -41,6 +41,7 @@ static const uint32_t came_twee_magic_numbers_xor[15] = {
     0xC2C2C2CC,
     0xD1D1D1DD,
     0xE0E0E0EE,
+    0xFFFFFFFF,
 };
 
 static void subghz_protocol_came_twee_remote_controller(SubGhzBlockGeneric* instance);
@@ -48,9 +49,6 @@ static void subghz_protocol_came_twee_remote_controller(SubGhzBlockGeneric* inst
 static void subghz_protocol_came_twee_remote_controller(SubGhzBlockGeneric* instance) {
 
     uint8_t cnt_parcel = (uint8_t)(instance->data & 0xF);
-    if(cnt_parcel >= COUNT_OF(came_twee_magic_numbers_xor)) {
-        cnt_parcel = COUNT_OF(came_twee_magic_numbers_xor) - 1;
-    }
     uint32_t data = (uint32_t)(instance->data & 0x0FFFFFFFF);
 
     data = (data ^ came_twee_magic_numbers_xor[cnt_parcel]);

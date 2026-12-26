@@ -173,7 +173,6 @@ int32_t    csight_app(void* p);
 
 void csight_uart_init(CSIghtApp* app);
 void csight_uart_deinit(CSIghtApp* app);
-void csight_uart_send(CSIghtApp* app, const uint8_t* data, size_t len);
 void csight_send_probe(CSIghtApp* app);
 void csight_send_handshake(CSIghtApp* app);
 void csight_send_start(CSIghtApp* app);

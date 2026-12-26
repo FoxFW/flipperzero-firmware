@@ -17,6 +17,15 @@ extern "C" {
 #define FELICA_POLLER_CMD_POLLING_RESP_CODE (0x01U)
 
 typedef enum {
+    FelicaPollerCommandClassVariable,
+    FelicaPollerCommandClassFixed,
+    FelicaPollerCommandClassMutualAuth,
+    FelicaPollerCommandClassRead,
+    FelicaPollerCommandClassWrite,
+    FelicaPollerCommandClassOther,
+} FelicaPollerCommandClass;
+
+typedef enum {
     FelicaPollerStateIdle,
     FelicaPollerStateActivated,
     FelicaPollerStateListSystem,
@@ -89,6 +98,11 @@ FelicaError felica_poller_frame_exchange(
     const BitBuffer* tx_buffer,
     BitBuffer* rx_buffer,
     uint32_t fwt);
+
+uint32_t felica_poller_get_fwt(
+    const FelicaPoller* instance,
+    FelicaPollerCommandClass command_class,
+    uint8_t units);
 
 FelicaError felica_poller_list_service_by_cursor(
     FelicaPoller* instance,

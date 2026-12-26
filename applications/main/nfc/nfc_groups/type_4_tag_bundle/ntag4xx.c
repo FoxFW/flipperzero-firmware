@@ -89,6 +89,11 @@ bool ntag4xx_load(Ntag4xxData* data, FlipperFormat* ff, uint32_t version) {
 
         if(!ntag4xx_version_load(&data->version, ff)) break;
 
+        Iso14443_3aData* iso14443_3a_data = iso14443_4a_get_base_data(data->iso14443_4a_data);
+        if(!iso14443_3a_data->sak_cl1 && iso14443_3a_data->uid_len == 7) {
+            iso14443_3a_data->sak_cl1 = 0x04;
+        }
+
         success = true;
     } while(false);
 

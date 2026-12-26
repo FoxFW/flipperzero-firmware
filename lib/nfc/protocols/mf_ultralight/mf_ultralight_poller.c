@@ -216,6 +216,7 @@ static NfcCommand mf_ultralight_poller_handler_idle(MfUltralightPoller* instance
     instance->pages_read = 0;
     instance->state = MfUltralightPollerStateRequestMode;
     instance->current_page = 0;
+    instance->aes_session.active = false;
     return NfcCommandContinue;
 }
 
@@ -293,6 +294,14 @@ static NfcCommand mf_ultralight_poller_handler_get_feature_set(MfUltralightPolle
 }
 
 static NfcCommand mf_ultralight_poller_handler_read_signature(MfUltralightPoller* instance) {
+    if(instance->data->type == MfUltralightTypeUltralightAES) {
+        instance->data->aes_signature_present =
+            mf_ultralight_poller_read_aes_signature(instance, instance->data->aes_signature) ==
+            MfUltralightErrorNone;
+        instance->state = MfUltralightPollerStateAuthAes;
+        return NfcCommandContinue;
+    }
+
     MfUltralightPollerState next_state = MfUltralightPollerStateAuth;
     if(mf_ultralight_support_feature(
            instance->feature_set, MfUltralightFeatureSupportReadSignature)) {
@@ -326,9 +335,8 @@ static NfcCommand mf_ultralight_poller_handler_read_counters(MfUltralightPoller*
         }
 
         MfUltralightConfigPages* config = NULL;
-        mf_ultralight_get_config_page(instance->data, &config);
-
-        if(config->access.nfc_cnt_pwd_prot && !instance->auth_context.auth_success) {
+        if(mf_ultralight_get_config_page(instance->data, &config) &&
+           config->access.nfc_cnt_pwd_prot && !instance->auth_context.auth_success) {
             FURI_LOG_D(TAG, "Counter reading is protected with password");
             instance->state = MfUltralightPollerStateReadTearingFlags;
             break;
@@ -462,25 +470,6 @@ static NfcCommand mf_ultralight_poller_handler_auth_ultralight_c(MfUltralightPol
             }
             instance->auth_context.auth_success = false;
 
-            FURI_LOG_D(
-                "TAG",
-                "Key data: %02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X",
-                instance->auth_context.tdes_key.data[0],
-                instance->auth_context.tdes_key.data[1],
-                instance->auth_context.tdes_key.data[2],
-                instance->auth_context.tdes_key.data[3],
-                instance->auth_context.tdes_key.data[4],
-                instance->auth_context.tdes_key.data[5],
-                instance->auth_context.tdes_key.data[6],
-                instance->auth_context.tdes_key.data[7],
-                instance->auth_context.tdes_key.data[8],
-                instance->auth_context.tdes_key.data[9],
-                instance->auth_context.tdes_key.data[10],
-                instance->auth_context.tdes_key.data[11],
-                instance->auth_context.tdes_key.data[12],
-                instance->auth_context.tdes_key.data[13],
-                instance->auth_context.tdes_key.data[14],
-                instance->auth_context.tdes_key.data[15]);
             do {
                 uint8_t output[MF_ULTRALIGHT_C_AUTH_DATA_SIZE];
                 uint8_t RndA[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE] = {0};
@@ -534,6 +523,57 @@ static NfcCommand mf_ultralight_poller_handler_auth_ultralight_c(MfUltralightPol
     return command;
 }
 
+static bool mf_ultralight_poller_aes_restart_secure(
+    MfUltralightPoller* instance,
+    MfUltralightError error) {
+    if(instance->data->type != MfUltralightTypeUltralightAES ||
+       !instance->auth_context.auth_success || instance->aes_session.active ||
+       (error != MfUltralightErrorProtocol && error != MfUltralightErrorTimeout)) {
+        return false;
+    }
+
+    iso14443_3a_poller_halt(instance->iso14443_3a_poller);
+    if(iso14443_3a_poller_activate(instance->iso14443_3a_poller, NULL) != Iso14443_3aErrorNone) {
+        return false;
+    }
+
+    instance->aes_session.active = true;
+    if(mf_ultralight_poller_authenticate_aes(
+           instance, instance->auth_context.aes_key.data, instance->auth_context.aes_key_type) !=
+       MfUltralightErrorNone) {
+        return false;
+    }
+    FURI_LOG_D(TAG, "AES secure messaging");
+    return true;
+}
+
+static NfcCommand mf_ultralight_poller_handler_auth_aes(MfUltralightPoller* instance) {
+    MfUltralightPollerAuthContext* request = &instance->mfu_event.data->auth_context;
+
+    instance->state = MfUltralightPollerStateReadPages;
+    request->skip_auth = true;
+    instance->mfu_event.type = MfUltralightPollerEventTypeAuthRequest;
+    NfcCommand command = instance->callback(instance->general_event, instance->context);
+    if(request->skip_auth) return command;
+
+    instance->auth_context.aes_key = request->aes_key;
+    instance->auth_context.aes_key_type = request->aes_key_type;
+    instance->error = mf_ultralight_poller_authenticate_aes(
+        instance, request->aes_key.data, request->aes_key_type);
+    instance->auth_context.auth_success = (instance->error == MfUltralightErrorNone);
+    instance->mfu_event.data->auth_context = instance->auth_context;
+    instance->mfu_event.type = instance->auth_context.auth_success ?
+                                   MfUltralightPollerEventTypeAuthSuccess :
+                                   MfUltralightPollerEventTypeAuthFailed;
+    command = instance->callback(instance->general_event, instance->context);
+
+    if(!instance->auth_context.auth_success) {
+        iso14443_3a_poller_halt(instance->iso14443_3a_poller);
+        iso14443_3a_poller_activate(instance->iso14443_3a_poller, NULL);
+    }
+    return command;
+}
+
 static NfcCommand mf_ultralight_poller_handler_read_pages(MfUltralightPoller* instance) {
     MfUltralightPageReadCommandData data = {};
     uint16_t start_page = instance->pages_read;
@@ -564,6 +604,10 @@ static NfcCommand mf_ultralight_poller_handler_read_pages(MfUltralightPoller* in
         if(instance->pages_read == instance->pages_total) {
             instance->state = MfUltralightPollerStateReadCounters;
         }
+    } else if(
+        instance->pages_read == 0 &&
+        mf_ultralight_poller_aes_restart_secure(instance, instance->error)) {
+        instance->state = MfUltralightPollerStateReadPages;
     } else {
         if(instance->data->type == MfUltralightTypeMfulC &&
            !mf_ultralight_3des_key_valid(instance->data)) {
@@ -661,6 +705,13 @@ static NfcCommand mf_ultralight_poller_handler_read_fail(MfUltralightPoller* ins
 
 static NfcCommand mf_ultralight_poller_handler_read_success(MfUltralightPoller* instance) {
     FURI_LOG_D(TAG, "Read success");
+    if(instance->data->type == MfUltralightTypeUltralightAES &&
+       instance->auth_context.auth_success &&
+       instance->auth_context.aes_key_type == MfUltralightAesKeyTypeData) {
+        mf_ultralight_aes_swap_key(
+            instance->auth_context.aes_key.data,
+            instance->data->page[MF_ULTRALIGHT_AES_DATA_KEY_PAGE].data);
+    }
     instance->mfu_event.type = MfUltralightPollerEventTypeReadSuccess;
     NfcCommand command = instance->callback(instance->general_event, instance->context);
 
@@ -727,6 +778,7 @@ static NfcCommand mf_ultralight_poller_handler_request_write_data(MfUltralightPo
 
     if(check_passed &&
        mf_ultralight_support_feature(features, MfUltralightFeatureSupportAuthenticate)) {
+        const bool is_aes = (tag_data->type == MfUltralightTypeUltralightAES);
         bool auth_ok = false;
 
         while(!auth_ok) {
@@ -746,6 +798,19 @@ static NfcCommand mf_ultralight_poller_handler_request_write_data(MfUltralightPo
                Iso14443_3aErrorNone) {
                 FURI_LOG_E(TAG, "ULC write: card not responding (locked out?)");
                 break;
+            }
+
+            if(is_aes) {
+                instance->auth_context.aes_key =
+                    instance->mfu_event.data->key_request_data.aes_key;
+                instance->auth_context.aes_key_type = MfUltralightAesKeyTypeData;
+                instance->aes_session.active = false;
+                auth_ok = mf_ultralight_poller_authenticate_aes(
+                              instance,
+                              instance->auth_context.aes_key.data,
+                              MfUltralightAesKeyTypeData) == MfUltralightErrorNone;
+                instance->auth_context.auth_success = auth_ok;
+                continue;
             }
 
             uint8_t output[MF_ULTRALIGHT_C_AUTH_DATA_SIZE];
@@ -770,6 +835,7 @@ static NfcCommand mf_ultralight_poller_handler_request_write_data(MfUltralightPo
             MfUltralightC3DesAuthKey found_key = instance->auth_context.tdes_key;
             memset(instance->mfu_event.data, 0, sizeof(MfUltralightPollerEventData));
             instance->mfu_event.data->key_request_data.key = found_key;
+            instance->mfu_event.data->key_request_data.aes_key = instance->auth_context.aes_key;
             instance->mfu_event.data->key_request_data.key_provided = true;
             instance->mfu_event.type = MfUltralightPollerEventTypeWriteKeyRequest;
             instance->callback(instance->general_event, instance->context);
@@ -801,7 +867,18 @@ static NfcCommand mf_ultralight_poller_handler_write_pages(MfUltralightPoller* i
     do {
 
         const MfUltralightData* write_data = instance->write_data;
+        const bool is_aes = (write_data->type == MfUltralightTypeUltralightAES);
         uint8_t end_page = mf_ultralight_get_write_end_page(write_data->type);
+
+        if(is_aes && !instance->write_skip_key) {
+            if(instance->current_page == end_page) {
+                instance->current_page = MF_ULTRALIGHT_AES_DATA_KEY_PAGE;
+            }
+            if(instance->current_page >= MF_ULTRALIGHT_AES_DATA_KEY_PAGE) {
+                end_page = MF_ULTRALIGHT_AES_DATA_KEY_PAGE +
+                           MF_ULTRALIGHT_AES_KEY_SIZE / MF_ULTRALIGHT_PAGE_SIZE;
+            }
+        }
 
         if(instance->write_skip_key && write_data->type == MfUltralightTypeMfulC &&
            end_page > 44) {
@@ -826,14 +903,6 @@ static NfcCommand mf_ultralight_poller_handler_write_pages(MfUltralightPoller* i
             }
             uint8_t page_offset = (instance->current_page - 44) * 4;
             memcpy(page_to_write.data, xformed + page_offset, 4);
-            FURI_LOG_D(
-                TAG,
-                "Writing KEY page %d (byte-order corrected): %02X %02X %02X %02X",
-                instance->current_page,
-                page_to_write.data[0],
-                page_to_write.data[1],
-                page_to_write.data[2],
-                page_to_write.data[3]);
         } else {
             page_to_write = write_data->page[instance->current_page];
             FURI_LOG_D(TAG, "Writing page %d", instance->current_page);
@@ -841,6 +910,7 @@ static NfcCommand mf_ultralight_poller_handler_write_pages(MfUltralightPoller* i
 
         MfUltralightError error =
             mf_ultralight_poller_write_page(instance, instance->current_page, &page_to_write);
+        if(mf_ultralight_poller_aes_restart_secure(instance, error)) break;
         if(error != MfUltralightErrorNone) {
             instance->state = MfUltralightPollerStateWriteFail;
             instance->error = error;
@@ -886,6 +956,7 @@ static const MfUltralightPollerReadHandler
         [MfUltralightPollerStateCheckMfulCAuthStatus] =
             mf_ultralight_poller_handler_check_mfuc_auth_status,
         [MfUltralightPollerStateAuthMfulC] = mf_ultralight_poller_handler_auth_ultralight_c,
+        [MfUltralightPollerStateAuthAes] = mf_ultralight_poller_handler_auth_aes,
         [MfUltralightPollerStateReadPages] = mf_ultralight_poller_handler_read_pages,
         [MfUltralightPollerStateReadFailed] = mf_ultralight_poller_handler_read_fail,
         [MfUltralightPollerStateReadSuccess] = mf_ultralight_poller_handler_read_success,

@@ -83,6 +83,7 @@ IclassEliteDict* iclass_elite_dict_alloc(IclassEliteDictType dict_type) {
 
     if(!dict_loaded) { //-V547
         buffered_file_stream_close(dict->stream);
+        stream_free(dict->stream);
         free(dict);
         dict = NULL;
     }

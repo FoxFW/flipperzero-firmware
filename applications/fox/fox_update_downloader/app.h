@@ -138,6 +138,7 @@ struct UpdaterApp {
     EspAt* esp_at;
     bool message_view_detecting;
     bool message_view_not_detected_focus_left;
+    bool message_view_wifi_not_connected;
     size_t pin_option_index;
     size_t baud_option_index;
     View* connect_settings_view;

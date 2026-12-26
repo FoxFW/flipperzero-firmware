@@ -2,6 +2,8 @@
 
 #include <furi.h>
 
+#define TAG "MfDesfire"
+
 #define MF_DESFIRE_PROTOCOL_NAME "Mifare DESFire"
 
 #define MF_DESFIRE_HW_MINOR_TYPE          (0x00)
@@ -32,6 +34,7 @@ static const char* mf_desfire_type_strings[] = {
     [MfDesfireTypeEV2] = "EV2",
     [MfDesfireTypeEV2XL] = "EV2 XL",
     [MfDesfireTypeEV3] = "EV3",
+    [MfDesfireTypeLight] = "Light",
     [MfDesfireTypeUnknown] = "UNK",
 };
 
@@ -89,6 +92,7 @@ void mf_desfire_reset(MfDesfireData* data) {
 
     memset(&data->version, 0, sizeof(MfDesfireVersion));
     memset(&data->free_memory, 0, sizeof(MfDesfireFreeMemory));
+    memset(&data->master_key_settings, 0, sizeof(MfDesfireKeySettings));
 
     simple_array_reset(data->master_key_versions);
     simple_array_reset(data->application_ids);
@@ -129,13 +133,24 @@ bool mf_desfire_load(MfDesfireData* data, FlipperFormat* ff, uint32_t version) {
         if(!iso14443_4a_load(data->iso14443_4a_data, ff, version)) break;
 
         if(!mf_desfire_version_load(&data->version, ff)) break;
+
+        Iso14443_3aData* iso14443_3a_data = iso14443_4a_get_base_data(data->iso14443_4a_data);
+        if(!iso14443_3a_data->sak_cl1 && iso14443_3a_data->uid_len == 7 &&
+           mf_desfire_get_type_from_version(&data->version) == MfDesfireTypeLight) {
+            iso14443_3a_data->sak_cl1 = 0x04;
+        }
+
         if(!mf_desfire_free_memory_load(&data->free_memory, ff)) break;
         if(!mf_desfire_key_settings_load(
                &data->master_key_settings, MF_DESFIRE_FFF_PICC_PREFIX, ff))
             break;
 
         const uint32_t master_key_version_count = data->master_key_settings.max_keys;
-        simple_array_init(data->master_key_versions, master_key_version_count);
+        if(master_key_version_count) {
+            simple_array_init(data->master_key_versions, master_key_version_count);
+        } else {
+            FURI_LOG_W(TAG, "PICC reports zero master keys, key versions skipped");
+        }
 
         uint32_t i;
         for(i = 0; i < master_key_version_count; ++i) {
@@ -266,11 +281,17 @@ bool mf_desfire_is_equal(const MfDesfireData* data, const MfDesfireData* other) 
                sizeof(MfDesfireKeySettings)) == 0 &&
            simple_array_is_equal(data->master_key_versions, other->master_key_versions) &&
            simple_array_is_equal(data->application_ids, other->application_ids) &&
-           simple_array_is_equal(data->applications, other->applications);
+           mf_desfire_application_array_is_equal(data->applications, other->applications);
 }
 
-static MfDesfireType mf_desfire_get_type_from_version(const MfDesfireVersion* const version) {
+MfDesfireType mf_desfire_get_type_from_version(const MfDesfireVersion* const version) {
+    furi_check(version);
+
     MfDesfireType type = MfDesfireTypeUnknown;
+
+    if((version->hw_type & MF_DESFIRE_HW_TYPE_MASK) == MF_DESFIRE_HW_TYPE_LIGHT) {
+        return MfDesfireTypeLight;
+    }
 
     switch(version->hw_major) {
     case MF_DESFIRE_HW_MAJOR_TYPE_EV1:
@@ -330,19 +351,18 @@ const char* mf_desfire_get_device_name(const MfDesfireData* data, NfcDeviceNameT
 
     if(type == MfDesfireTypeUnknown) {
         furi_string_printf(data->device_name, "Unknown %s", MF_DESFIRE_PROTOCOL_NAME);
-    } else if(name_type == NfcDeviceNameTypeFull) {
+        return furi_string_get_cstr(data->device_name);
+    }
+
+    if(name_type == NfcDeviceNameTypeFull) {
         furi_string_printf(
-            data->device_name,
-            "%s %s %s",
-            MF_DESFIRE_PROTOCOL_NAME,
-            mf_desfire_type_strings[type],
-            mf_desfire_size_strings[size]);
+            data->device_name, "%s %s", MF_DESFIRE_PROTOCOL_NAME, mf_desfire_type_strings[type]);
     } else {
-        furi_string_printf(
-            data->device_name,
-            "%s %s",
-            mf_desfire_type_strings[type],
-            mf_desfire_size_strings[size]);
+        furi_string_set_str(data->device_name, mf_desfire_type_strings[type]);
+    }
+
+    if(size != MfDesfireSizeUnknown) {
+        furi_string_cat_printf(data->device_name, " %s", mf_desfire_size_strings[size]);
     }
 
     return furi_string_get_cstr(data->device_name);

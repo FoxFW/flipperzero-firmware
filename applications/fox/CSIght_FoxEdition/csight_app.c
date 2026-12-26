@@ -616,7 +616,7 @@ CSIghtApp* csight_app_alloc(void) {
 void csight_app_free(CSIghtApp* app) {
     furi_hal_power_insomnia_exit();
 
-    if(app->esp_at != NULL) {
+    if(app->uart_thread != NULL) {
         csight_uart_deinit(app);
     }
     gui_remove_view_port(app->gui, app->view_port);

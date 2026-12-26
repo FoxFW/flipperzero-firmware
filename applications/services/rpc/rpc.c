@@ -35,7 +35,12 @@ typedef enum {
 
 #define RPC_ALL_EVENTS (RpcEvtNewData | RpcEvtDisconnect)
 
-DICT_DEF2(RpcHandlerDict, pb_size_t, M_DEFAULT_OPLIST, RpcHandler, M_POD_OPLIST)
+#define RPC_HANDLERS_MAX 64
+
+typedef struct {
+    pb_size_t tag;
+    RpcHandler handler;
+} RpcHandlerEntry;
 
 typedef struct {
     RpcSystemAlloc alloc;
@@ -87,7 +92,8 @@ struct RpcSession {
 
     FuriThread* thread;
 
-    RpcHandlerDict_t handlers;
+    RpcHandlerEntry handlers[RPC_HANDLERS_MAX];
+    size_t handlers_count;
     FuriStreamBuffer* stream;
     PB_Main decoded_message;
     bool terminate;
@@ -102,6 +108,13 @@ struct RpcSession {
     RpcOwner owner;
     void* context;
 };
+
+static RpcHandler* rpc_handler_find(RpcSession* session, pb_size_t tag) {
+    for(size_t i = 0; i < session->handlers_count; i++) {
+        if(session->handlers[i].tag == tag) return &session->handlers[i].handler;
+    }
+    return NULL;
+}
 
 struct Rpc {
     FuriMutex* busy_mutex;
@@ -253,7 +266,7 @@ static bool rpc_pb_content_callback(pb_istream_t* stream, const pb_field_t* fiel
     furi_assert(session);
     furi_assert(field);
 
-    RpcHandler* handler = RpcHandlerDict_get(session->handlers, field->tag);
+    RpcHandler* handler = rpc_handler_find(session, field->tag);
 
     if(handler && handler->decode_submessage) {
         handler->decode_submessage(stream, field, arg);
@@ -285,7 +298,7 @@ static int32_t rpc_session_worker(void* context) {
             rpc_debug_print_message(&session->decoded_message);
 #endif
             RpcHandler* handler =
-                RpcHandlerDict_get(session->handlers, session->decoded_message.which_content);
+                rpc_handler_find(session, session->decoded_message.which_content);
 
             if(handler && handler->message_handler) {
                 furi_check(furi_mutex_acquire(rpc->busy_mutex, FuriWaitForever) == FuriStatusOk);
@@ -361,7 +374,7 @@ static void rpc_session_thread_pending_callback(void* context, uint32_t arg) {
         }
     }
     free(session->system_contexts);
-    RpcHandlerDict_clear(session->handlers);
+    session->handlers_count = 0;
     furi_stream_buffer_free(session->stream);
 
     furi_mutex_acquire(session->callbacks_mutex, FuriWaitForever);
@@ -405,7 +418,7 @@ RpcSession* rpc_session_open(Rpc* rpc, RpcOwner owner) {
     session->terminate = false;
     session->decode_error = false;
     session->owner = owner;
-    RpcHandlerDict_init(session->handlers);
+    session->handlers_count = 0;
 
     session->decoded_message.cb_content.funcs.decode = rpc_pb_content_callback;
     session->decoded_message.cb_content.arg = session;
@@ -460,7 +473,7 @@ void rpc_on_system_start(void* p) {
     cli_registry_add_command(
         registry,
         "start_rpc_session",
-        CliCommandFlagParallelSafe,
+        (CliCommandFlag)(CliCommandFlagParallelSafe | CliCommandFlagUseShellThread),
         rpc_cli_command_start_session,
         rpc);
     furi_record_close(RECORD_CLI);
@@ -469,9 +482,12 @@ void rpc_on_system_start(void* p) {
 }
 
 void rpc_add_handler(RpcSession* session, pb_size_t message_tag, RpcHandler* handler) {
-    furi_assert(RpcHandlerDict_get(session->handlers, message_tag) == NULL);
+    furi_assert(rpc_handler_find(session, message_tag) == NULL);
+    furi_check(session->handlers_count < RPC_HANDLERS_MAX);
 
-    RpcHandlerDict_set_at(session->handlers, message_tag, *handler);
+    session->handlers[session->handlers_count].tag = message_tag;
+    session->handlers[session->handlers_count].handler = *handler;
+    session->handlers_count++;
 }
 
 void rpc_send(RpcSession* session, PB_Main* message) {

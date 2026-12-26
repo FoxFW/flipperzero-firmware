@@ -1,6 +1,6 @@
 # FoxDeFlock
 
-Flock Safety / ALPR camera detector for FoxFW2.0, using Fox_ESP32_FW as the
+Flock Safety / ALPR camera detector for FoxFW, using Fox_ESP32_FW as the
 WiFi/BLE radio backend.
 
 ## Attribution
@@ -28,7 +28,7 @@ suffixed variant) on modified redistributions, hence "FoxDeFlock".
 
 ## Requirements
 
-A Flipper running FoxFW2.0, wired to an ESP32 running Fox_ESP32_FW
+A Flipper running FoxFW, wired to an ESP32 running Fox_ESP32_FW
 (UART, 115200 baud, standard Fox pinout). The app prompts for this on
 launch and does nothing destructive if the ESP32 isn't present — it just
 won't see any hits.

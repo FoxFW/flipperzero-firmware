@@ -48,6 +48,23 @@ extern "C" {
 #define MF_ULTRALIGHT_C_AUTH_RND_B_BLOCK_OFFSET (8)
 #define MF_ULTRALIGHT_C_ENCRYPTED_PACK_SIZE     (MF_ULTRALIGHT_C_AUTH_DATA_SIZE + 1)
 
+#define MF_ULTRALIGHT_AES_KEY_SIZE          (16)
+#define MF_ULTRALIGHT_AES_SIGNATURE_SIZE    (48)
+#define MF_ULTRALIGHT_AES_DATA_KEY_PAGE     (0x30)
+#define MF_ULTRALIGHT_AES_KEY_PAGES_END     (0x38)
+#define MF_ULTRALIGHT_AES_USER_PAGES_END    (0x28)
+#define MF_ULTRALIGHT_AES_CFG_PAGE          (0x29)
+#define MF_ULTRALIGHT_AES_ACCESS_PAGE       (0x2A)
+#define MF_ULTRALIGHT_AES_LOCK_KEYS_PAGE    (0x2D)
+#define MF_ULTRALIGHT_AES_CFG_RID_ACT       (1U << 0)
+#define MF_ULTRALIGHT_AES_CFG_SEC_MSG_ACT   (1U << 1)
+#define MF_ULTRALIGHT_AES_ACCESS_CNT_RD_EN  (1U << 2)
+#define MF_ULTRALIGHT_AES_ACCESS_CNT_INC_EN (1U << 3)
+#define MF_ULTRALIGHT_AES_ACCESS_CFGLCK     (1U << 6)
+#define MF_ULTRALIGHT_AES_ACCESS_PROT       (1U << 7)
+#define MF_ULTRALIGHT_AES_LOCK_KEY0         (1U << 6)
+#define MF_ULTRALIGHT_AES_LOCK_KEY1         (1U << 7)
+
 typedef enum {
     MfUltralightErrorNone,
     MfUltralightErrorNotPresent,
@@ -69,6 +86,7 @@ typedef enum {
     MfUltralightTypeNTAGI2C2K,
     MfUltralightTypeNTAGI2CPlus1K,
     MfUltralightTypeNTAGI2CPlus2K,
+    MfUltralightTypeUltralightAES,
 
     MfUltralightTypeNum,
 } MfUltralightType;
@@ -133,6 +151,16 @@ typedef struct {
 } MfUltralightC3DesAuthKey;
 
 typedef struct {
+    uint8_t data[MF_ULTRALIGHT_AES_KEY_SIZE];
+} MfUltralightAesKey;
+
+typedef enum {
+    MfUltralightAesKeyTypeData = 0x00,
+    MfUltralightAesKeyTypeUid = 0x01,
+    MfUltralightAesKeyTypeOriginality = 0x02,
+} MfUltralightAesKeyType;
+
+typedef struct {
     uint8_t data[MF_ULTRALIGHT_AUTH_PACK_SIZE];
 } MfUltralightAuthPack;
 
@@ -186,6 +214,8 @@ typedef struct {
     uint16_t pages_read;
     uint16_t pages_total;
     uint32_t auth_attempts;
+    bool aes_signature_present;
+    uint8_t aes_signature[MF_ULTRALIGHT_AES_SIGNATURE_SIZE];
 } MfUltralightData;
 
 extern const NfcDeviceBase nfc_device_mf_ultralight;

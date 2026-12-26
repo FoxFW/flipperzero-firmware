@@ -448,6 +448,7 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
             stream_clean(dst);
             stream_copy_full(src, dst);
             stream_seek(dst, 0, StreamOffsetFromStart);
+            subghz->fff_from_history = true;
 
             uint32_t txraw_full = 1;
             flipper_format_insert_or_update_uint32(fff_data, "TxRaw", &txraw_full, 1);
@@ -472,6 +473,7 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
             stream_clean(send_dst);
             stream_copy_full(send_src, send_dst);
             stream_seek(send_dst, 0, StreamOffsetFromStart);
+            subghz->fff_from_history = true;
 
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneTransmitter);
             return true;
@@ -508,6 +510,7 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
             stream_copy_full(seed_src, seed_dst);
             stream_seek(seed_dst, 0, StreamOffsetFromStart);
             subghz_save_protocol_to_file(subghz, seed_data, SUBGHZ_ROLLBACK_SEED_PATH);
+            subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
             subghz_txrx_stop(subghz->txrx);
             subghz->state_notifications = SubGhzNotificationStateIDLE;
             subghz_scene_start_launch_and_exit(
@@ -542,6 +545,7 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
 
             subghz_save_protocol_to_file(
                 subghz, dec_data, furi_string_get_cstr(subghz->file_path));
+            subghz->fff_from_history = false;
 
             {
                 SubGhzRecoveryAction act = subghz_recovery_primary_action(dec_history);
@@ -642,6 +646,7 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
 void subghz_scene_receiver_info_on_exit(void* context) {
     SubGhz* subghz = context;
 
+    subghz_block_generic_global.endless_tx = false;
     subghz_receiver_info_bar_pause_scroll(subghz->receiver_info_bar);
     widget_reset(subghz->widget);
     popup_reset(subghz->popup);

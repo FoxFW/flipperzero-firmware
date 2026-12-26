@@ -26,7 +26,7 @@ void foxdeflock_check_drain(FoxDeFlockApp* app) {
 
     for(int i = 0; i < 32; i++) {
         if(!esp_at_receive(app->esp_at, &app->rx_msg, 0)) break;
-        if(strcmp(app->rx_msg.line, "Fox ESP32 Firmware") == 0) {
+        if(strncmp(app->rx_msg.line, "Fox ESP32 Firmware", strlen("Fox ESP32 Firmware")) == 0) {
             app->esp32_probe_ok = true;
             return;
         }

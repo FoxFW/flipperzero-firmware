@@ -1,7 +1,7 @@
 #include "gen1a_poller_i.h"
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller.h>
-#include <nfc/helpers/nfc_data_generator.h>
+#include "../../nfc_magic_blank_card.h"
 
 #include <furi/furi.h>
 
@@ -127,7 +127,7 @@ bool gen1a_poller_detect(Nfc* nfc) {
 
 static void gen1a_poller_reset(Gen1aPoller* instance) {
     instance->current_block = 0;
-    nfc_data_generator_fill_data(NfcDataGeneratorTypeMfClassic1k_4b, instance->mfc_device);
+    nfc_magic_blank_card_mf_classic_1k(instance->mfc_device);
 }
 
 NfcCommand gen1a_poller_idle_handler(Gen1aPoller* instance) {

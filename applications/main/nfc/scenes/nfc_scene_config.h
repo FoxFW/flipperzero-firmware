@@ -58,6 +58,7 @@ ADD_SCENE(nfc, mf_classic_keys_list, MfClassicKeysList)
 ADD_SCENE(nfc, mf_classic_keys_delete, MfClassicKeysDelete)
 ADD_SCENE(nfc, mf_classic_keys_add, MfClassicKeysAdd)
 ADD_SCENE(nfc, mf_classic_keys_warn_duplicate, MfClassicKeysWarnDuplicate)
+ADD_SCENE(nfc, mf_classic_keys_save, MfClassicKeysSave)
 
 ADD_SCENE(nfc, mf_ultralight_c_keys, MfUltralightCKeys)
 ADD_SCENE(nfc, mf_ultralight_c_keys_list, MfUltralightCKeysList)

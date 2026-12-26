@@ -27,6 +27,7 @@ typedef struct {
     bool pending_prev;
     uint8_t pending_nav2_kind;
     uint32_t pending_nav2_target;
+    bool pending_raw_edit;
     bool nav_child;
     char fal[40];
 } SubGhzConfigActive;
@@ -560,19 +561,12 @@ static bool host_raw_edit_available(void* ctx) {
     return present;
 }
 static void host_launch_raw_edit(void* ctx) {
-    SubGhz* subghz = ctx;
+    UNUSED(ctx);
+    s_active.pending_raw_edit = true;
+}
 
-    Storage* raw_storage = furi_record_open(RECORD_STORAGE);
-    File* raw_f = storage_file_alloc(raw_storage);
-    if(storage_file_open(raw_f, "/ext/apps_data/subghz/.focus_file", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
-        const char* fp = furi_string_get_cstr(subghz->file_path);
-        const char* prefix = "rawreturn:";
-        storage_file_write(raw_f, prefix, strlen(prefix));
-        storage_file_write(raw_f, fp, strlen(fp));
-    }
-    storage_file_close(raw_f);
-    storage_file_free(raw_f);
-    furi_record_close(RECORD_STORAGE);
+static void host_do_launch_raw_edit(SubGhz* subghz) {
+    subghz_txrx_stop(subghz->txrx);
 
     if(!subghz->blank_transition_viewport) {
         subghz->blank_transition_viewport = view_port_alloc();
@@ -749,7 +743,13 @@ bool subghz_config_scene_event(void* context, SceneManagerEvent event) {
     s_active.pending_nav = 0;
     s_active.pending_prev = false;
     s_active.pending_nav2_kind = 0;
+    s_active.pending_raw_edit = false;
     bool consumed = s_active.plugin->on_event(event);
+    if(s_active.pending_raw_edit) {
+        s_active.pending_raw_edit = false;
+        host_do_launch_raw_edit(subghz);
+        return true;
+    }
     if(s_active.pending_prev) {
         s_active.pending_prev = false;
         scene_manager_previous_scene(subghz->scene_manager);

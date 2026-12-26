@@ -49,6 +49,21 @@ FelicaError felica_poller_frame_exchange(
     return ret;
 }
 
+uint32_t felica_poller_get_fwt(
+    const FelicaPoller* instance,
+    FelicaPollerCommandClass command_class,
+    uint8_t units) {
+    furi_assert(instance);
+
+    const uint8_t param = instance->data->pmm.data[2 + command_class];
+    const uint32_t a = param & 0x07;
+    const uint32_t b = (param >> 3) & 0x07;
+    const uint32_t e = param >> 6;
+    const uint32_t fwt = (256U * 16U * ((a + 1) + units * (b + 1))) << (2 * e);
+
+    return MAX(fwt, FELICA_POLLER_POLLING_FWT);
+}
+
 FelicaError felica_poller_polling(
     FelicaPoller* instance,
     const FelicaPollerPollingCommand* cmd,
@@ -152,7 +167,10 @@ FelicaError felica_poller_read_blocks(
     bit_buffer_reset(instance->rx_buffer);
 
     FelicaError error = felica_poller_frame_exchange(
-        instance, instance->tx_buffer, instance->rx_buffer, FELICA_POLLER_POLLING_FWT);
+        instance,
+        instance->tx_buffer,
+        instance->rx_buffer,
+        felica_poller_get_fwt(instance, FelicaPollerCommandClassRead, block_count));
     if(error == FelicaErrorNone) {
         *response_ptr = (FelicaPollerReadCommandResponse*)bit_buffer_get_data(instance->rx_buffer);
     }
@@ -182,7 +200,10 @@ FelicaError felica_poller_write_blocks(
     bit_buffer_reset(instance->rx_buffer);
 
     FelicaError error = felica_poller_frame_exchange(
-        instance, instance->tx_buffer, instance->rx_buffer, FELICA_POLLER_POLLING_FWT);
+        instance,
+        instance->tx_buffer,
+        instance->rx_buffer,
+        felica_poller_get_fwt(instance, FelicaPollerCommandClassWrite, block_count));
     if(error == FelicaErrorNone) {
         *response_ptr =
             (FelicaPollerWriteCommandResponse*)bit_buffer_get_data(instance->rx_buffer);
@@ -251,7 +272,10 @@ FelicaError felica_poller_list_service_by_cursor(
     bit_buffer_reset(instance->rx_buffer);
 
     FelicaError error = felica_poller_frame_exchange(
-        instance, instance->tx_buffer, instance->rx_buffer, FELICA_POLLER_POLLING_FWT);
+        instance,
+        instance->tx_buffer,
+        instance->rx_buffer,
+        felica_poller_get_fwt(instance, FelicaPollerCommandClassVariable, 0));
     if(error != FelicaErrorNone) {
         FURI_LOG_E(TAG, "List service by cursor failed with error: %d", error);
         return error;
@@ -287,7 +311,10 @@ FelicaError felica_poller_request_service(
     bit_buffer_reset(instance->rx_buffer);
 
     FelicaError error = felica_poller_frame_exchange(
-        instance, instance->tx_buffer, instance->rx_buffer, FELICA_POLLER_POLLING_FWT);
+        instance,
+        instance->tx_buffer,
+        instance->rx_buffer,
+        felica_poller_get_fwt(instance, FelicaPollerCommandClassVariable, code_count));
     if(error != FelicaErrorNone) {
         FURI_LOG_E(TAG, "Request service failed with error: %d", error);
         return error;
@@ -306,7 +333,7 @@ FelicaError felica_poller_request_service(
         key_versions_out[i] = (uint16_t)(rx[11 + i * 2] | ((uint16_t)rx[12 + i * 2] << 8));
     }
     for(uint8_t i = actual; i < code_count; i++) {
-        key_versions_out[i] = 0xFFFF;
+        key_versions_out[i] = FELICA_KEY_VERSION_UNKNOWN;
     }
 
     return FelicaErrorNone;
@@ -325,7 +352,10 @@ FelicaError felica_poller_list_system_code(
     bit_buffer_reset(instance->rx_buffer);
 
     FelicaError error = felica_poller_frame_exchange(
-        instance, instance->tx_buffer, instance->rx_buffer, FELICA_POLLER_POLLING_FWT);
+        instance,
+        instance->tx_buffer,
+        instance->rx_buffer,
+        felica_poller_get_fwt(instance, FelicaPollerCommandClassVariable, 0));
     if(error != FelicaErrorNone) {
         FURI_LOG_E(TAG, "Request system code failed with error: %d", error);
         return error;

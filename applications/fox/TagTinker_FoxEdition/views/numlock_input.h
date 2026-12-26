@@ -15,3 +15,4 @@ void numlock_input_free(NumlockInput* numlock);
 View* numlock_input_get_view(NumlockInput* numlock);
 void numlock_input_set_callback(NumlockInput* numlock, NumlockCallback cb, void* ctx);
 void numlock_input_reset(NumlockInput* numlock);
+void numlock_input_set_barcode(NumlockInput* numlock, const char* barcode);

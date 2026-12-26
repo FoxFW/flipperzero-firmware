@@ -24,6 +24,7 @@ App(
         "lfrfid_cli.c",
         "lfrfid_worker.c",
         "lfrfid_worker_modes.c",
+        "lfrfid_write_targets.c",
         "lfrfid_raw_worker.c",
         "lfrfid_raw_file.c",
         "protocols/*.c",

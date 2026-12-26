@@ -289,9 +289,7 @@ bool mf_desfire_file_settings_parse(MfDesfireFileSettings* data, const BitBuffer
                 printf("\r\n");
                 break;
             }
-            if(additional_access_rights_len >
-               MF_DESFIRE_MAX_KEYS * sizeof(MfDesfireFileAccessRights))
-                break;
+            if(additional_access_rights_len > MF_DESFIRE_MAX_KEYS - 1) break;
 
             memcpy(
                 &file_settings_temp.access_rights[1],
@@ -352,6 +350,46 @@ void mf_desfire_application_copy(MfDesfireApplication* data, const MfDesfireAppl
     simple_array_copy(data->file_ids, other->file_ids);
     simple_array_copy(data->file_settings, other->file_settings);
     simple_array_copy(data->file_data, other->file_data);
+}
+
+static bool
+    mf_desfire_file_data_array_is_equal(const SimpleArray* instance, const SimpleArray* other) {
+    const uint32_t count = simple_array_get_count(instance);
+    if(count != simple_array_get_count(other)) return false;
+
+    for(uint32_t i = 0; i < count; i++) {
+        const MfDesfireFileData* data = simple_array_cget(instance, i);
+        const MfDesfireFileData* other_data = simple_array_cget(other, i);
+        if(!simple_array_is_equal(data->data, other_data->data)) return false;
+    }
+
+    return true;
+}
+
+static bool mf_desfire_application_is_equal(
+    const MfDesfireApplication* data,
+    const MfDesfireApplication* other) {
+    return memcmp(&data->key_settings, &other->key_settings, sizeof(MfDesfireKeySettings)) == 0 &&
+           simple_array_is_equal(data->key_versions, other->key_versions) &&
+           simple_array_is_equal(data->file_ids, other->file_ids) &&
+           simple_array_is_equal(data->file_settings, other->file_settings) &&
+           mf_desfire_file_data_array_is_equal(data->file_data, other->file_data);
+}
+
+bool mf_desfire_application_array_is_equal(const SimpleArray* instance, const SimpleArray* other) {
+    furi_check(instance);
+    furi_check(other);
+
+    const uint32_t count = simple_array_get_count(instance);
+    if(count != simple_array_get_count(other)) return false;
+
+    for(uint32_t i = 0; i < count; i++) {
+        if(!mf_desfire_application_is_equal(
+               simple_array_cget(instance, i), simple_array_cget(other, i)))
+            return false;
+    }
+
+    return true;
 }
 
 bool mf_desfire_version_load(MfDesfireVersion* data, FlipperFormat* ff) {
@@ -468,6 +506,7 @@ bool mf_desfire_file_settings_load(
         if(!flipper_format_get_value_count(ff, furi_string_get_cstr(key), &access_rights_len))
             break;
         if((access_rights_len == 0) || ((access_rights_len % 2) != 0)) break;
+        if(access_rights_len > sizeof(data->access_rights)) break;
         if(!flipper_format_read_hex(
                ff, furi_string_get_cstr(key), (uint8_t*)&data->access_rights, access_rights_len))
             break;
@@ -900,7 +939,7 @@ const SimpleArrayConfig mf_desfire_file_data_array_config = {
     .init = (SimpleArrayInit)mf_desfire_file_data_init,
     .copy = (SimpleArrayCopy)mf_desfire_file_data_copy,
     .reset = (SimpleArrayReset)mf_desfire_file_data_reset,
-    .type_size = sizeof(MfDesfireData),
+    .type_size = sizeof(MfDesfireFileData),
 };
 
 const SimpleArrayConfig mf_desfire_application_array_config = {

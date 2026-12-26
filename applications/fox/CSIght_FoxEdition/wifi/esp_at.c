@@ -111,6 +111,7 @@ EspAt* esp_at_alloc(FuriHalSerialId serial_id, uint32_t baud_rate) {
 }
 
 void esp_at_free(EspAt* esp_at) {
+    if(!esp_at) return;
     esp_at->running = false;
     furi_thread_join(esp_at->worker);
     furi_thread_free(esp_at->worker);
@@ -133,11 +134,16 @@ void esp_at_free(EspAt* esp_at) {
 }
 
 void esp_at_send(EspAt* esp_at, const char* command) {
+    if(!esp_at) return;
     furi_hal_serial_tx(esp_at->serial, (const uint8_t*)command, strlen(command));
     furi_hal_serial_tx(esp_at->serial, (const uint8_t*)"\r\n", 2);
 }
 
 bool esp_at_receive(EspAt* esp_at, EspAtMsg* msg, uint32_t timeout_ms) {
+    if(!esp_at) {
+        furi_delay_ms(timeout_ms);
+        return false;
+    }
     return furi_message_queue_get(esp_at->msg_queue, msg, timeout_ms) == FuriStatusOk;
 }
 

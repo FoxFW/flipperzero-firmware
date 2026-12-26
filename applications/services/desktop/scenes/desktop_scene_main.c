@@ -49,6 +49,7 @@ void desktop_scene_main_callback(DesktopEvent event, void* context) {
 
 void desktop_scene_main_on_enter(void* context) {
     Desktop* desktop = (Desktop*)context;
+    desktop->on_main_scene = true;
 
     if(desktop->alarm_ringing) {
         scene_manager_next_scene(desktop->scene_manager, DesktopSceneClockLock);
@@ -150,5 +151,6 @@ bool desktop_scene_main_on_event(void* context, SceneManagerEvent event) {
 }
 
 void desktop_scene_main_on_exit(void* context) {
-    UNUSED(context);
+    Desktop* desktop = (Desktop*)context;
+    desktop->on_main_scene = false;
 }

@@ -279,7 +279,7 @@ const uint16_t badusb_ascii_to_hid[95] = {
 /* ════════════════════════════════════════════════════════════════════════════
  *  Public: resolve a key name to its HID keycode
  * ════════════════════════════════════════════════════════════════════════════ */
-uint16_t ducky_parser_resolve_keyname(const char* name) {
+uint16_t ducky_parser_resolve_keyname(const char* name, const BadUsbLayout* layout) {
     /* Check named keys first */
     for(size_t i = 0; i < key_map_size; i++) {
         if(ducky_strcicmp(name, key_map[i].name) == 0) {
@@ -291,7 +291,7 @@ uint16_t ducky_parser_resolve_keyname(const char* name) {
     if(strlen(name) == 1) {
         unsigned char ch = (unsigned char)name[0];
         if(ch >= 0x20 && ch <= 0x7E) {
-            return badusb_ascii_to_hid[ch - 0x20];
+            return badusb_layout_get(layout, (char)ch);
         }
     }
 
@@ -302,7 +302,17 @@ uint16_t ducky_parser_resolve_keyname(const char* name) {
  *  Token for a combo line like "CTRL ALT DELETE" or "GUI r"
  *  Returns true if the line looks like a combo (starts with a modifier).
  * ════════════════════════════════════════════════════════════════════════════ */
-static bool parse_key_combo(const char* line, ScriptToken* token, char* err_msg) {
+static uint16_t resolve_combo_key(const char* name, const BadUsbLayout* layout) {
+    uint16_t kc = ducky_parser_resolve_keyname(name, layout);
+    /* "CTRL C" means the C key, not Shift+C: keep the key, drop its own modifiers */
+    return strlen(name) == 1 ? (kc & 0xFF) : kc;
+}
+
+static bool parse_key_combo(
+    const char* line,
+    ScriptToken* token,
+    char* err_msg,
+    const BadUsbLayout* layout) {
     char buf[BADUSB_PRO_MAX_LINE_LEN];
     strncpy(buf, line, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
@@ -341,7 +351,7 @@ static bool parse_key_combo(const char* line, ScriptToken* token, char* err_msg)
             uint16_t mk = modifier_keycode(words[i]);
             if(mk == 0) {
                 /* Not a modifier — try as key name */
-                mk = ducky_parser_resolve_keyname(words[i]);
+                mk = resolve_combo_key(words[i], layout);
             }
             if(mk == 0) {
                 snprintf(err_msg, 128, "Unknown key: %s", words[i]);
@@ -350,7 +360,7 @@ static bool parse_key_combo(const char* line, ScriptToken* token, char* err_msg)
             token->keycodes[token->keycode_count++] = mk;
         } else {
             /* Last word: regular key */
-            uint16_t kc = ducky_parser_resolve_keyname(words[i]);
+            uint16_t kc = resolve_combo_key(words[i], layout);
             if(kc == 0) {
                 snprintf(err_msg, 128, "Unknown key: %s", words[i]);
                 return false;
@@ -365,7 +375,11 @@ static bool parse_key_combo(const char* line, ScriptToken* token, char* err_msg)
 /* ════════════════════════════════════════════════════════════════════════════
  *  Parse a single line
  * ════════════════════════════════════════════════════════════════════════════ */
-bool ducky_parser_parse_line(const char* raw_line, ScriptToken* token, char* err_msg) {
+bool ducky_parser_parse_line(
+    const char* raw_line,
+    ScriptToken* token,
+    char* err_msg,
+    const BadUsbLayout* layout) {
     memset(token, 0, sizeof(*token));
 
     char line[BADUSB_PRO_MAX_LINE_LEN];
@@ -426,6 +440,13 @@ bool ducky_parser_parse_line(const char* raw_line, ScriptToken* token, char* err
     if(strncmp(p, "DEFAULT_STRING_DELAY ", 21) == 0) {
         token->type = TokenDefaultStringDelay;
         token->int_value = atoi(p + 21);
+        return true;
+    }
+
+    /* ── DUCKY_LANG ──────────────────────────────────────── */
+    if(strncmp(p, "DUCKY_LANG ", 11) == 0) {
+        token->type = TokenDuckyLang;
+        strncpy(token->str_value, ducky_skip_ws(p + 11), sizeof(token->str_value) - 1);
         return true;
     }
 
@@ -558,12 +579,12 @@ bool ducky_parser_parse_line(const char* raw_line, ScriptToken* token, char* err
 
     /* ── Bare key names / key combos ─────────────────────── */
     /* Try to parse as key combo first (starts with modifier) */
-    if(parse_key_combo(p, token, err_msg)) {
+    if(parse_key_combo(p, token, err_msg, layout)) {
         return true;
     }
 
     /* Try as a single key name */
-    uint16_t kc = ducky_parser_resolve_keyname(p);
+    uint16_t kc = ducky_parser_resolve_keyname(p, layout);
     if(kc != 0) {
         token->type = TokenKey;
         token->keycodes[0] = kc;
@@ -587,7 +608,8 @@ bool ducky_parser_parse_file(
     uint16_t max_tokens,
     uint16_t* out_count,
     char* err_msg,
-    uint16_t* err_line) {
+    uint16_t* err_line,
+    BadUsbLayout* layout) {
     *out_count = 0;
     *err_line = 0;
     err_msg[0] = '\0';
@@ -625,7 +647,13 @@ bool ducky_parser_parse_file(
         ScriptToken* tok = &tokens[*out_count];
         char parse_err[128] = {0};
 
-        if(!ducky_parser_parse_line(line_cstr, tok, parse_err)) {
+        bool parsed = ducky_parser_parse_line(line_cstr, tok, parse_err, layout);
+        if(parsed && tok->type == TokenDuckyLang &&
+           !badusb_layout_load(storage, layout, tok->str_value)) {
+            snprintf(parse_err, sizeof(parse_err), "Unknown layout: %.40s", tok->str_value);
+            parsed = false;
+        }
+        if(!parsed) {
             strncpy(err_msg, parse_err, 128);
             *err_line = line_no;
             success = false;

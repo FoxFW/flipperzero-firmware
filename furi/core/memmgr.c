@@ -8,6 +8,7 @@ extern void vPortFree(void* pv);
 extern size_t xPortGetFreeHeapSize(void);
 extern size_t xPortGetTotalHeapSize(void);
 extern size_t xPortGetMinimumEverFreeHeapSize(void);
+extern size_t memmgr_heap_get_block_size(const void* pv);
 
 /* Silent RAM Recovery: one-shot "skip the next desktop RAM-defrag" flag.
  * See memmgr.h. RAM-only; no locking needed -- a stale read at worst skips or
@@ -40,7 +41,8 @@ void* realloc(void* ptr, size_t size) {
 
     void* p = pvPortMalloc(size);
     if(ptr != NULL) {
-        memcpy(p, ptr, size);
+        const size_t old_size = memmgr_heap_get_block_size(ptr);
+        memcpy(p, ptr, (old_size < size) ? old_size : size);
         vPortFree(ptr);
     }
 
@@ -48,7 +50,9 @@ void* realloc(void* ptr, size_t size) {
 }
 
 void* calloc(size_t count, size_t size) {
-    return pvPortMalloc(count * size);
+    size_t total;
+    furi_check(!__builtin_mul_overflow(count, size, &total), "out of memory");
+    return pvPortMalloc(total);
 }
 
 char* strdup(const char* s) {

@@ -77,12 +77,11 @@ int32_t fox_freqmod_helper_app(void* p) {
     bool launch = app->launch_requested;
     uint32_t freq = app->launch_freq;
     uint8_t preset = app->launch_preset;
-    char mode = app->launch_mode;
 
     fmh_app_free(app);
 
     if(launch) {
-        fmh_launch_subghz(freq, preset, mode);
+        fmh_launch_subghz(freq, preset);
     }
 
     return 0;

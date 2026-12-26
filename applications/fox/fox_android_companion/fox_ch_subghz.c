@@ -530,7 +530,7 @@ int32_t fox_subghz_channel(const char* args) {
     if(strcmp(mode, "RX") == 0) {
         unsigned long freq = 0, ms = 0;
         int dev = 0, preset = 1;
-        int rssi_thr = -65;
+        int rssi_thr = -75;
         char outpath[256] = {0};
         int n = sscanf(
             args, "%*s %lu %d %lu %255s %d %d", &freq, &dev, &ms, outpath, &preset, &rssi_thr);
@@ -590,7 +590,7 @@ int32_t fox_subghz_channel(const char* args) {
         }
     } else if(strcmp(mode, "RXCONT") == 0) {
         unsigned long freq = 0;
-        int dev = 0, preset = 1, rssi_thr = -65;
+        int dev = 0, preset = 1, rssi_thr = -75;
         int n = sscanf(args, "%*s %lu %d %d %d", &freq, &dev, &preset, &rssi_thr);
         if(n >= 1) {
             const SubGhzDevice* device = fox_device_begin(dev);

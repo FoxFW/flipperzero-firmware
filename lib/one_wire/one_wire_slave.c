@@ -94,9 +94,7 @@ static bool
 
 static inline bool onewire_slave_show_presence(OneWireSlave* bus) {
     const OneWireSlaveTimings* timings = bus->timings;
-
     onewire_slave_wait_while_gpio_is(bus, timings->trstl_max, false);
-
     furi_delay_us(timings->tpdh_typ);
 
     furi_hal_gpio_write(bus->gpio_pin, false);
@@ -114,10 +112,8 @@ static inline bool onewire_slave_show_presence(OneWireSlave* bus) {
 }
 
 static inline bool onewire_slave_receive_and_process_command(OneWireSlave* bus) {
-
     if(bus->error == OneWireSlaveErrorResetInProgress) {
         if(!bus->is_first_reset) {
-
             bus->is_short_reset = onewire_slave_wait_while_gpio_is(
                 bus,
                 onewire_slave_timings_overdrive.trstl_max -
@@ -182,11 +178,8 @@ static void onewire_slave_exti_callback(void* context) {
 
         if((pulse_length >= onewire_slave_timings_overdrive.trstl_min) &&
            (pulse_length <= onewire_slave_timings_normal.trstl_max)) {
-
             bus->error = OneWireSlaveErrorResetInProgress;
-
             bus->is_short_reset = pulse_length <= onewire_slave_timings_overdrive.trstl_max;
-
             bus->is_first_reset = true;
 
             const bool result = onewire_slave_bus_start(bus);
@@ -267,7 +260,6 @@ bool onewire_slave_receive_bit(OneWireSlave* bus) {
     furi_check(bus);
 
     const OneWireSlaveTimings* timings = bus->timings;
-
     if(!onewire_slave_wait_while_gpio_is(bus, timings->tslot_max, false)) {
         bus->error = OneWireSlaveErrorResetInProgress;
         return false;
@@ -285,7 +277,6 @@ bool onewire_slave_send_bit(OneWireSlave* bus, bool value) {
     furi_check(bus);
 
     const OneWireSlaveTimings* timings = bus->timings;
-
     if(!onewire_slave_wait_while_gpio_is(bus, timings->tslot_max, false)) {
         bus->error = OneWireSlaveErrorResetInProgress;
         return false;
@@ -360,7 +351,6 @@ void onewire_slave_set_overdrive(OneWireSlave* bus, bool set) {
     const OneWireSlaveTimings* new_timings = set ? &onewire_slave_timings_overdrive :
                                                    &onewire_slave_timings_normal;
     if(bus->timings != new_timings) {
-
         onewire_slave_wait_while_gpio_is(bus, bus->timings->tslot_max, false);
         bus->timings = new_timings;
     }

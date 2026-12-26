@@ -6,14 +6,6 @@
 #include <stddef.h>
 
 enum {
-    TT_WIFI_DISCONNECTED = 0,
-    TT_WIFI_CONNECTING   = 1,
-    TT_WIFI_CONNECTED    = 2,
-    TT_WIFI_AUTH_FAILED  = 3,
-    TT_WIFI_NO_AP        = 4,
-};
-
-enum {
     TT_PARAM_STRING = 0,
     TT_PARAM_INT    = 1,
     TT_PARAM_ENUM   = 2,
@@ -29,23 +21,22 @@ enum {
 typedef struct TagTinkerWifi TagTinkerWifi;
 
 typedef enum {
-    TtWifiEvtHello,
-    TtWifiEvtWifiStatus,
-    TtWifiEvtPlugin,
-    TtWifiEvtPluginsEnd,
+    TtWifiEvtOnline,
+    TtWifiEvtOffline,
+    TtWifiEvtNoBoard,
+    TtWifiEvtPlugins,
+    TtWifiEvtListFailed,
     TtWifiEvtProgress,
     TtWifiEvtResultBegin,
-
     TtWifiEvtResultChunk,
     TtWifiEvtResultEnd,
-    TtWifiEvtError,
-    TtWifiEvtLinkLost,
+    TtWifiEvtResultAbort,
+    TtWifiEvtRunFailed,
 } TtWifiEventType;
 
 #define TT_WIFI_MAX_PARAMS  6
 #define TT_WIFI_MAX_OPTIONS 8
-
-#define TT_WIFI_MAX_FAP_PLUGINS 8
+#define TT_WIFI_MAX_PLUGINS 8
 
 typedef struct {
     char        key[24];
@@ -59,48 +50,43 @@ typedef struct {
 } TtWifiParam;
 
 typedef struct {
-    uint8_t     index;
     char        id[24];
     char        name[40];
-    char        description[64];
-    uint8_t     accent_modes;
     uint8_t     param_count;
     TtWifiParam params[TT_WIFI_MAX_PARAMS];
 } TagTinkerWifiPlugin;
 
 typedef struct {
     TtWifiEventType type;
-    uint32_t   u0, u1, u2;
-    int32_t    i1;
-    const char* str0;
-    const char* str1;
-    const TagTinkerWifiPlugin* plugin;
-    const uint8_t* data; uint16_t data_len;
+    uint8_t         percent;
+    const char*     text;
+    uint16_t        width;
+    uint16_t        height;
+    uint8_t         planes;
+    const uint8_t*  data;
+    uint16_t        data_len;
 } TtWifiEvent;
 
-typedef void (*TtWifiEventCb)(const TtWifiEvent* e, void* user);
+typedef bool (*TtWifiEventCb)(const TtWifiEvent* e, void* user);
+
+typedef struct { const char* key; const char* value; } TtWifiKV;
+
+bool tagtinker_wifi_has_memory(void);
 
 TagTinkerWifi* tagtinker_wifi_alloc(TtWifiEventCb cb, void* user);
 void           tagtinker_wifi_free (TagTinkerWifi* w);
 
-bool tagtinker_wifi_open (TagTinkerWifi* w);
-void tagtinker_wifi_close(TagTinkerWifi* w);
-
-void tagtinker_wifi_set_callback(
-    TagTinkerWifi* w,
-    TtWifiEventCb new_cb, void* new_user,
-    TtWifiEventCb* out_prev_cb, void** out_prev_user);
-
-void tagtinker_wifi_ping        (TagTinkerWifi* w);
-void tagtinker_wifi_set_creds   (TagTinkerWifi* w, const char* ssid, const char* pwd);
-void tagtinker_wifi_forget      (TagTinkerWifi* w);
-void tagtinker_wifi_query_status(TagTinkerWifi* w);
+void tagtinker_wifi_check       (TagTinkerWifi* w);
 void tagtinker_wifi_list_plugins(TagTinkerWifi* w);
+void tagtinker_wifi_cancel      (TagTinkerWifi* w);
 
-typedef struct { const char* key; const char* value; } TtWifiKV;
+uint8_t     tagtinker_wifi_plugin_count(const TagTinkerWifi* w);
+const char* tagtinker_wifi_plugin_name (const TagTinkerWifi* w, uint8_t index);
+bool        tagtinker_wifi_plugin_load (TagTinkerWifi* w, uint8_t index, TagTinkerWifiPlugin* out);
+
 void tagtinker_wifi_run_plugin(
     TagTinkerWifi* w,
-    uint8_t plugin_index,
+    const char* id,
     uint16_t target_w,
     uint16_t target_h,
     uint8_t accent,

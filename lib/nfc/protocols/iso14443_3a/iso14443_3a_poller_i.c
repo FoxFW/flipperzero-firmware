@@ -210,7 +210,17 @@ Iso14443_3aError
                     &instance->col_res.sel_resp,
                     sizeof(instance->col_res.sel_resp));
                 FURI_LOG_T(TAG, "Sel resp: %02X", instance->col_res.sel_resp.sak);
-                if(instance->col_res.sel_req.nfcid[0] == ISO14443_3A_POLLER_SDD_CL) {
+                if(instance->col_res.sel_resp.sak & ISO14443_3A_SAK_CASCADE_BIT) {
+                    if(instance->col_res.cascade_level >= 2) {
+                        FURI_LOG_E(TAG, "Too many cascade levels");
+                        instance->state = Iso14443_3aPollerStateColResFailed;
+                        ret = Iso14443_3aErrorColResFailed;
+                        break;
+                    }
+                    if(instance->col_res.cascade_level == 0 &&
+                       iso14443_3a_sak_cl1_is_valid(instance->col_res.sel_resp.sak)) {
+                        instance->data->sak_cl1 = instance->col_res.sel_resp.sak;
+                    }
 
                     memcpy(
                         &instance->data->uid[instance->data->uid_len],
@@ -220,6 +230,12 @@ Iso14443_3aError
                     instance->col_res.cascade_level++;
                     instance->col_res.state = Iso14443_3aPollerColResStateStateNewCascade;
                 } else {
+                    if(instance->data->uid_len + 4U > ISO14443_3A_MAX_UID_SIZE) {
+                        FURI_LOG_E(TAG, "UID too long");
+                        instance->state = Iso14443_3aPollerStateColResFailed;
+                        ret = Iso14443_3aErrorColResFailed;
+                        break;
+                    }
                     FURI_LOG_T(TAG, "Col resolution complete");
                     instance->data->sak = instance->col_res.sel_resp.sak;
                     memcpy(

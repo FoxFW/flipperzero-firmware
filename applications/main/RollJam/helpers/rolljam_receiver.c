@@ -271,8 +271,14 @@ typedef struct {
     volatile uint32_t callback_count;
     volatile uint32_t continuous_count;
     float             rssi_baseline;
+    float             rssi_floor;
+    float             rssi_peak;
     uint8_t           mod_index;
 } CapCtx;
+
+#define RJ_RSSI_MARGIN_DB 10.0f
+#define RJ_RSSI_PEAK_DECAY_DB 0.7f
+#define RJ_RSSI_FLOOR_RISE_DB 0.1f
 
 static CapCtx g_cap;
 
@@ -390,6 +396,8 @@ void rolljam_capture_start(RollJamApp* app) {
     furi_delay_ms(50);
     float rssi_baseline = furi_hal_subghz_get_rssi();
     g_cap.rssi_baseline = rssi_baseline;
+    g_cap.rssi_floor = rssi_baseline;
+    g_cap.rssi_peak = -200.0f;
     FURI_LOG_I(TAG, "Capture: RSSI baseline=%.1f dBm", (double)rssi_baseline);
 
     furi_hal_subghz_idle();
@@ -429,6 +437,18 @@ void rolljam_capture_stop(RollJamApp* app) {
     FURI_LOG_I(TAG, "  Sig2: size=%d valid=%d", app->signal_second.size, app->signal_second.valid);
 }
 
+void rolljam_capture_rssi_sample(void) {
+    float r = furi_hal_subghz_get_rssi();
+    if(r < g_cap.rssi_floor) {
+        g_cap.rssi_floor = r;
+    } else {
+        g_cap.rssi_floor += RJ_RSSI_FLOOR_RISE_DB;
+        if(g_cap.rssi_floor > r) g_cap.rssi_floor = r;
+    }
+    float decayed = g_cap.rssi_peak - RJ_RSSI_PEAK_DECAY_DB;
+    g_cap.rssi_peak = (r > decayed) ? r : decayed;
+}
+
 bool rolljam_signal_is_valid(RawSignal* signal) {
     if(g_cap.state != CapDone) {
         static int check_count = 0;
@@ -441,6 +461,14 @@ bool rolljam_signal_is_valid(RawSignal* signal) {
     }
 
     if(signal->size < (size_t)MIN_FRAME_PULSES) return false;
+
+    if(!signal->valid && g_cap.rssi_peak < g_cap.rssi_floor + RJ_RSSI_MARGIN_DB) {
+        FURI_LOG_D(TAG, "Signal rejected: weak (peak %.1f floor %.1f)",
+                   (double)g_cap.rssi_peak, (double)g_cap.rssi_floor);
+        signal->size = 0;
+        cap_ctx_reset(&g_cap);
+        return false;
+    }
 
     if(rolljam_is_jammer_pattern_mod(signal, g_cap.mod_index)) {
         signal->size = 0;

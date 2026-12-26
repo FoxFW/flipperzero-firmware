@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#include <lib/ibutton/protocols/protocol_common.h>
+#include <ibutton/protocols/protocol_common.h>
 typedef iButtonProtocolId HwProtocolID;
 
 typedef struct HardwareWorker HardwareWorker;

@@ -32,7 +32,7 @@ static void showerrorsub_on_enter(void) {
 static bool showerrorsub_on_event(SceneManagerEvent event) {
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventSceneShowErrorSub) {
-            g_api->nav(g_api->ctx, SubGhzConfigNavSearchPrev, SubGhzConfigSceneStart);
+            g_api->nav(g_api->ctx, SubGhzConfigNavSearchPrevOrPrevious, SubGhzConfigSceneStart);
             return true;
         }
     }

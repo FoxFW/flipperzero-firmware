@@ -22,6 +22,8 @@
 #include "fox_ch_nfc.h"
 #include "fox_ch_settings.h"
 #include "fox_ch_update.h"
+#include "fox_ch_ble_bridge.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -665,6 +667,16 @@ static bool fox_esp_init(EspCtx* e) {
     expansion_disable(e->expansion);
 
     e->serial = furi_hal_serial_control_acquire(FuriHalSerialIdUsart);
+    for(uint32_t waited = 0; !e->serial && waited < 3000u; waited += 100u) {
+        if(g_cancel) break;
+        fox_watchdog_kick();
+        furi_delay_ms(100);
+        e->serial = furi_hal_serial_control_acquire(FuriHalSerialIdUsart);
+        if(e->serial) {
+            furi_delay_ms(50);
+            expansion_disable(e->expansion);
+        }
+    }
     if(!e->serial) {
         expansion_enable(e->expansion);
         furi_record_close(RECORD_EXPANSION);
@@ -726,6 +738,88 @@ static void fox_esp_run(EspCtx* e, const char* line, uint32_t capture_ms, FuriSt
     }
 }
 
+#define FOX_ESP_FILE_CAP (256u * 1024u)
+#define FOX_ESP_CHUNK    512u
+
+static void fox_esp_run_file(
+    EspCtx* e,
+    const char* line,
+    uint32_t capture_ms,
+    Storage* storage,
+    const char* final_path) {
+    if(!fox_esp_init(e)) {
+        FuriString* msg = furi_string_alloc_set_str("[esp32] UART busy (another app holds it)\n");
+        fox_write_out(storage, msg, final_path);
+        furi_string_free(msg);
+        return;
+    }
+    storage_simply_remove(storage, FOX_STOP);
+    uint32_t stop_check = furi_get_tick();
+    FuriString* part = furi_string_alloc_printf("%s.part", final_path);
+    File* f = storage_file_alloc(storage);
+    uint8_t* chunk = malloc(FOX_ESP_CHUNK);
+    bool open = storage_file_open(f, furi_string_get_cstr(part), FSAM_WRITE, FSOM_CREATE_ALWAYS);
+    uint8_t b;
+    while(furi_stream_buffer_receive(e->rx, &b, 1, 0) > 0) {
+    }
+    if(line[0] != '\0') {
+        furi_hal_serial_tx(e->serial, (const uint8_t*)line, strlen(line));
+        furi_hal_serial_tx(e->serial, (const uint8_t*)"\r\n", 2);
+        furi_hal_serial_tx_wait_complete(e->serial);
+    }
+    size_t fill = 0;
+    size_t total = 0;
+    const uint32_t start = furi_get_tick();
+    const uint32_t dur = furi_ms_to_ticks(capture_ms);
+    while((uint32_t)(furi_get_tick() - start) < dur) {
+        if(g_cancel) break;
+        fox_watchdog_kick();
+        if(furi_get_tick() - stop_check >= furi_ms_to_ticks(500)) {
+            stop_check = furi_get_tick();
+            if(storage_file_exists(storage, FOX_STOP)) {
+                storage_simply_remove(storage, FOX_STOP);
+                break;
+            }
+        }
+        size_t room = FOX_ESP_CHUNK - fill;
+        size_t n = furi_stream_buffer_receive(e->rx, chunk + fill, room, furi_ms_to_ticks(40));
+        fill += n;
+        if(fill == FOX_ESP_CHUNK || (n == 0 && fill > 0)) {
+            if(open && total < FOX_ESP_FILE_CAP) {
+                size_t w = fill;
+                if(total + w > FOX_ESP_FILE_CAP) w = FOX_ESP_FILE_CAP - total;
+                storage_file_write(f, chunk, w);
+                total += w;
+            }
+            fill = 0;
+        }
+    }
+    if(open && fill > 0 && total < FOX_ESP_FILE_CAP) {
+        size_t w = fill;
+        if(total + w > FOX_ESP_FILE_CAP) w = FOX_ESP_FILE_CAP - total;
+        storage_file_write(f, chunk, w);
+        total += w;
+    }
+    if(open) {
+        if(total == 0) {
+            const char* m = "[companion] (no output)\n";
+            storage_file_write(f, m, strlen(m));
+        }
+        if(g_cancel) {
+            const char* c = "\n[cancelled]\n";
+            storage_file_write(f, c, strlen(c));
+        }
+    }
+    storage_file_close(f);
+    storage_file_free(f);
+    free(chunk);
+    if(open) {
+        storage_simply_remove(storage, final_path);
+        storage_common_rename(storage, furi_string_get_cstr(part), final_path);
+    }
+    furi_string_free(part);
+}
+
 static bool fox_contains_ci(const char* haystack, const char* needle) {
     size_t hl = strlen(haystack);
     size_t nl = strlen(needle);
@@ -762,9 +856,17 @@ static const char* fox_esp_classify(EspCtx* e) {
         furi_string_cat_str(r, "|");
         fox_esp_run(e, "AT+GMR", 400, r);
         s = furi_string_get_cstr(r);
-        if(fox_contains_ci(s, "AT version") || fox_contains_ci(s, "OK\r") ||
-           fox_contains_ci(s, "OK\n")) {
+        if(fox_contains_ci(s, "fox esp32 firmware") || fox_contains_ci(s, "ECHO:")) {
+            verdict = "fox";
+        } else if(fox_contains_ci(s, "AT version")) {
             verdict = "notfox";
+        } else if(fox_contains_ci(s, "OK\r") || fox_contains_ci(s, "OK\n")) {
+            furi_string_reset(r);
+            fox_esp_run(e, "info", 1200, r);
+            s = furi_string_get_cstr(r);
+            verdict = (fox_contains_ci(s, "fox esp32 firmware") || fox_contains_ci(s, "ECHO:")) ?
+                          "fox" :
+                          "notfox";
         }
     }
 
@@ -904,7 +1006,36 @@ static void fox_append_rxstatus(FuriString* out, Storage* storage, EspCtx* esp) 
         (unsigned long)sd_used_kb, (unsigned long)sd_total_kb);
 }
 
-int32_t fox_android_companion_app(void* p) {
+#define FOX_COMPANION_VERSION      4
+#define FOX_COMPANION_VERSION_DIR  EXT_PATH("apps_data/fox_companion")
+#define FOX_COMPANION_VERSION_FILE EXT_PATH("apps_data/fox_companion/version.txt")
+
+static void fox_companion_stamp_version(void) {
+    char want[8];
+    int want_len = snprintf(want, sizeof(want), "%d\n", FOX_COMPANION_VERSION);
+    if(want_len <= 0) return;
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
+    char have[8] = {0};
+    size_t have_len = 0;
+    if(storage_file_open(file, FOX_COMPANION_VERSION_FILE, FSAM_READ, FSOM_OPEN_EXISTING)) {
+        have_len = storage_file_read(file, have, sizeof(have) - 1);
+    }
+    storage_file_close(file);
+    if(have_len != (size_t)want_len || memcmp(have, want, have_len) != 0) {
+        storage_simply_mkdir(storage, EXT_PATH("apps_data"));
+        storage_simply_mkdir(storage, FOX_COMPANION_VERSION_DIR);
+        if(storage_file_open(file, FOX_COMPANION_VERSION_FILE, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+            storage_file_write(file, want, (size_t)want_len);
+        }
+        storage_file_close(file);
+    }
+    storage_file_free(file);
+    furi_record_close(RECORD_STORAGE);
+}
+
+static int32_t fox_android_companion_run(void* p) {
+    fox_companion_stamp_version();
 
     const char* launch_args = (const char*)p;
     bool launched_by_app = launch_args && launch_args[0] != '\0';
@@ -912,6 +1043,11 @@ int32_t fox_android_companion_app(void* p) {
     if(!launched_by_app) {
         fox_manual_splash();
         return 0;
+    }
+
+    uint32_t rpc_probe = 0;
+    if(sscanf(launch_args, "RPC %lX", &rpc_probe) == 1) {
+        return fox_companion_ble_bridge(launch_args);
     }
 
     if(strncmp(launch_args, "SETTINGS", 8) == 0) {
@@ -992,10 +1128,12 @@ int32_t fox_android_companion_app(void* p) {
 
         FuriString* out = furi_string_alloc();
         const char* out_file = FOX_OUT;
+        bool streamed = false;
         if(strcmp(chan, "CLI") == 0) {
             fox_cli_run(payload, capture_ms, out);
         } else if(strcmp(chan, "ESP32") == 0) {
-            fox_esp_run(&esp, payload, capture_ms, out);
+            fox_esp_run_file(&esp, payload, capture_ms, storage, out_file);
+            streamed = true;
         } else if(strcmp(chan, "SUBGHZ") == 0) {
             int32_t rc = fox_subghz_channel(payload);
             furi_string_printf(out, rc == 0 ? "ok\n" : "err %ld\n", (long)rc);
@@ -1036,11 +1174,11 @@ int32_t fox_android_companion_app(void* p) {
 
         fox_watchdog_stop();
 
-        if(g_cancel) furi_string_cat_str(out, "\n[cancelled]\n");
+        if(g_cancel && !streamed) furi_string_cat_str(out, "\n[cancelled]\n");
 
         fox_busy_stop(&busy);
 
-        fox_write_out(storage, out, out_file);
+        if(!streamed) fox_write_out(storage, out, out_file);
         furi_string_free(out);
     }
 
@@ -1048,4 +1186,11 @@ int32_t fox_android_companion_app(void* p) {
     furi_string_free(cmdline);
     furi_record_close(RECORD_STORAGE);
     return 0;
+}
+
+int32_t fox_android_companion_app(void* p) {
+    int32_t rc = fox_android_companion_run(p);
+    const char* args = (const char*)p;
+    if(args && args[0] != '\0') memmgr_defrag_suppress_once();
+    return rc;
 }

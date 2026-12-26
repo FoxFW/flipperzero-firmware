@@ -6,7 +6,6 @@
 #define subghz_protocol_encoder_came_twee_stop enc_came_twee__subghz_protocol_encoder_came_twee_stop
 #define subghz_protocol_encoder_common_alloc enc_came_twee__subghz_protocol_encoder_common_alloc
 #define subghz_protocol_encoder_common_free enc_came_twee__subghz_protocol_encoder_common_free
-#define subghz_protocol_encoder_common_yield enc_came_twee__subghz_protocol_encoder_common_yield
 #include <lib/subghz/encode_plugin.h>
 #include <flipper_application/flipper_application.h>
 #include <string.h>
@@ -25,9 +24,15 @@ struct SubGhzProtocolEncoderCameTwee {
 
     SubGhzProtocolBlockEncoder encoder;
     SubGhzBlockGeneric generic;
+    uint16_t min_front;
+    bool min_reached;
+    bool stop_on_release;
 };
 
-static const uint32_t came_twee_magic_numbers_xor[15] = {
+#define CAME_TWEE_PARCEL_COUNT 15
+#define CAME_TWEE_MIN_PARCELS  4
+
+static const uint32_t came_twee_magic_numbers_xor[16] = {
     0x0E0E0E00,
     0x1D1D1D11,
     0x2C2C2C22,
@@ -43,6 +48,7 @@ static const uint32_t came_twee_magic_numbers_xor[15] = {
     0xC2C2C2CC,
     0xD1D1D1DD,
     0xE0E0E0EE,
+    0xFFFFFFFF,
 };
 
 static const SubGhzBlockConst subghz_protocol_came_twee_const = {
@@ -95,7 +101,7 @@ static void subghz_protocol_encoder_came_twee_get_upload(SubGhzProtocolEncoderCa
 
     uint64_t temp_parcel = 0x003FFF7200000000;
 
-    for(int i = 14; i >= 0; i--) {
+    for(int i = CAME_TWEE_PARCEL_COUNT - 1; i >= 0; i--) {
         temp_parcel = (temp_parcel & 0xFFFFFFFF00000000) |
                       (instance->generic.serial ^ came_twee_magic_numbers_xor[i]);
 
@@ -115,6 +121,9 @@ static void subghz_protocol_encoder_came_twee_get_upload(SubGhzProtocolEncoderCa
         }
         instance->encoder.upload[index++] =
             level_duration_make(false, (uint32_t)subghz_protocol_came_twee_const.te_long * 51);
+        if(i == (CAME_TWEE_PARCEL_COUNT - CAME_TWEE_MIN_PARCELS)) {
+            instance->min_front = (uint16_t)index;
+        }
     }
     instance->encoder.size_upload = index;
 }
@@ -140,8 +149,15 @@ void subghz_protocol_encoder_common_free(void* context) {
     free(instance);
 }
 
-LevelDuration subghz_protocol_encoder_common_yield(void* context) {
-    SubGhzProtocolEncoderCommon* instance = context;
+LevelDuration subghz_protocol_encoder_came_twee_yield(void* context) {
+    SubGhzProtocolEncoderCameTwee* instance = context;
+
+    if(subghz_block_generic_global.endless_tx) {
+        instance->stop_on_release = true;
+    } else if(instance->stop_on_release && instance->min_reached) {
+        instance->encoder.is_running = false;
+        return level_duration_reset();
+    }
 
     if(instance->encoder.repeat == 0 || !instance->encoder.is_running) {
         instance->encoder.is_running = false;
@@ -150,7 +166,10 @@ LevelDuration subghz_protocol_encoder_common_yield(void* context) {
 
     LevelDuration ret = instance->encoder.upload[instance->encoder.front];
 
-    if(++instance->encoder.front == instance->encoder.size_upload) {
+    if(++instance->encoder.front >= instance->min_front) {
+        instance->min_reached = true;
+    }
+    if(instance->encoder.front == instance->encoder.size_upload) {
         if(!subghz_block_generic_global.endless_tx) instance->encoder.repeat--;
         instance->encoder.front = 0;
     }
@@ -176,7 +195,7 @@ void* subghz_protocol_encoder_common_alloc(
 void* subghz_protocol_encoder_came_twee_alloc(SubGhzEnvironment* environment) {
     UNUSED(environment);
     return subghz_protocol_encoder_common_alloc(
-        sizeof(SubGhzProtocolEncoderCameTwee), &subghz_protocol_came_twee, 3, 1536);
+        sizeof(SubGhzProtocolEncoderCameTwee), &subghz_protocol_came_twee, 1, 1536);
 }
 
 SubGhzProtocolStatus
@@ -199,6 +218,8 @@ SubGhzProtocolStatus
         subghz_protocol_came_twee_remote_controller(&instance->generic);
         subghz_protocol_encoder_came_twee_get_upload(instance);
         instance->encoder.front = 0;
+        instance->min_reached = false;
+        instance->stop_on_release = subghz_block_generic_global.endless_tx;
         instance->encoder.is_running = true;
     } while(false);
 
@@ -209,6 +230,8 @@ void subghz_protocol_encoder_came_twee_stop(void* context) {
     SubGhzProtocolEncoderCameTwee* instance = context;
     instance->encoder.is_running = false;
     instance->encoder.front = 0;
+    instance->min_reached = false;
+    instance->stop_on_release = false;
 }
 
 static const SubGhzProtocolEncoder enc_came_twee_vt = {
@@ -216,7 +239,7 @@ static const SubGhzProtocolEncoder enc_came_twee_vt = {
     .free = subghz_protocol_encoder_common_free,
     .deserialize = subghz_protocol_encoder_came_twee_deserialize,
     .stop = subghz_protocol_encoder_came_twee_stop,
-    .yield = subghz_protocol_encoder_common_yield,
+    .yield = subghz_protocol_encoder_came_twee_yield,
 };
 
 const SubGhzProtocol subghz_protocol_came_twee = {

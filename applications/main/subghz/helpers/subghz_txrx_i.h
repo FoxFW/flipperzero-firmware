@@ -64,6 +64,7 @@ struct SubGhzTxRx {
 
     SubGhzTxRxNeedSaveCallback need_save_callback;
     void* need_save_context;
+    bool tx_from_internal_fff;
 
     bool debug_pin_state;
 

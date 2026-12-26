@@ -1,4 +1,6 @@
 #include "app.h"
+#include <furi_hal_gpio.h>
+#include <furi_hal_resources.h>
 #include "fox_chat_icons.h"
 #include "foxchat_menu.h"
 #include "message_view.h"
@@ -77,6 +79,21 @@ bool app_expect_line(App* app, const char* expected, uint32_t timeout_ms) {
 
         app_log(app, "%s", msg.line);
         if(strcmp(msg.line, expected) == 0) return true;
+    }
+    return false;
+}
+
+static bool app_expect_line_prefix(App* app, const char* prefix, uint32_t timeout_ms) {
+    EspAtMsg msg;
+    uint32_t deadline = furi_get_tick() + timeout_ms;
+    size_t prefix_len = strlen(prefix);
+
+    while(furi_get_tick() < deadline) {
+        uint32_t remaining = deadline - furi_get_tick();
+        if(!esp_at_receive(app->esp_at, &msg, remaining)) break;
+
+        app_log(app, "%s", msg.line);
+        if(strncmp(msg.line, prefix, prefix_len) == 0) return true;
     }
     return false;
 }
@@ -288,7 +305,7 @@ static ProbeResult app_probe_uart(App* app, size_t pin_index, size_t baud_index)
     if(app->esp_at == NULL) return ProbeResultSerialBusy;
 
     esp_at_send(app->esp_at, "info");
-    bool ok = app_expect_line(app, "Fox ESP32 Firmware", 1500);
+    bool ok = app_expect_line_prefix(app, "Fox ESP32 Firmware", 1500);
 
     if(!ok) {
         esp_at_free(app->esp_at);
@@ -347,7 +364,19 @@ static void action_check_esp32(App* app) {
     }
 }
 
+static void fox_esp32_hard_reset(void) {
+    furi_hal_gpio_init(&gpio_ext_pb2, GpioModeInput, GpioPullUp, GpioSpeedLow);
+    furi_hal_gpio_init(&gpio_ext_pc3, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
+    furi_hal_gpio_write(&gpio_ext_pc3, false);
+    furi_delay_ms(50);
+    furi_hal_gpio_write(&gpio_ext_pc3, true);
+    furi_delay_ms(600);
+    furi_hal_gpio_init_simple(&gpio_ext_pc3, GpioModeAnalog);
+    furi_hal_gpio_init_simple(&gpio_ext_pb2, GpioModeAnalog);
+}
+
 void app_retry_detection(App* app) {
+    fox_esp32_hard_reset();
     action_check_esp32(app);
 }
 

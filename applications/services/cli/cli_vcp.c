@@ -55,6 +55,7 @@ struct CliVcp {
 
     PipeSide* own_pipe;
     PipeSide* shell_pipe;
+    bool is_rx_waiting;
     volatile bool is_currently_transmitting;
     size_t previous_tx_length;
 
@@ -79,10 +80,19 @@ static void cli_vcp_maybe_send_data(CliVcp* cli_vcp) {
 }
 
 static void cli_vcp_maybe_receive_data(CliVcp* cli_vcp) {
-    if(!cli_vcp->own_pipe) return;
-    if(pipe_spaces_available(cli_vcp->own_pipe) < USB_CDC_PKT_LEN) return;
-
+    if(!cli_vcp->is_enabled) return;
     uint8_t buf[USB_CDC_PKT_LEN];
+    if(!cli_vcp->own_pipe) {
+        furi_hal_cdc_receive(VCP_IF_NUM, buf, sizeof(buf));
+        cli_vcp->is_rx_waiting = false;
+        return;
+    }
+    if(pipe_spaces_available(cli_vcp->own_pipe) < USB_CDC_PKT_LEN) {
+        cli_vcp->is_rx_waiting = true;
+        return;
+    }
+
+    cli_vcp->is_rx_waiting = false;
     size_t length = furi_hal_cdc_receive(VCP_IF_NUM, buf, sizeof(buf));
     VCP_TRACE(TAG, "cdc_receive length=%zu", length);
     furi_check(pipe_send(cli_vcp->own_pipe, buf, length) == length);
@@ -226,6 +236,7 @@ static void cli_vcp_internal_event_happened(FuriEventLoopObject* object, void* c
         pipe_detach_from_event_loop(cli_vcp->own_pipe);
         pipe_free(cli_vcp->own_pipe);
         cli_vcp->own_pipe = NULL;
+        if(cli_vcp->is_rx_waiting) cli_vcp_maybe_receive_data(cli_vcp);
         heap_alloc_guard_unlock();
 
         cli_shell_join(cli_vcp->shell);

@@ -349,6 +349,8 @@ bool subghz_key_load(SubGhz* subghz, const char* file_path, bool show_dialog) {
     uint32_t temp_data32;
     bool headerless = false;
 
+    subghz->fff_from_history = false;
+
     do {
         stream_clean(fff_data_stream);
         if(!flipper_format_file_open_existing(fff_data_file, file_path)) {
@@ -756,6 +758,7 @@ bool subghz_save_append_raw_from_file(const char* dev_file_name, const char* src
                 long v = strtol(rp, &endp, 10);
                 if(endp == rp) break;
                 rp = endp;
+                if(*rp == ',') rp++;
                 bool is_dead = (v < 0) && (-v > RAW_TRIM_DEAD_AIR_US);
                 if(!started) {
                     if(is_dead) continue;
@@ -840,6 +843,7 @@ bool subghz_save_append_raw_segment_from_file(
                 long v = strtol(rp, &endp, 10);
                 if(endp == rp) break;
                 rp = endp;
+                if(*rp == ',') rp++;
                 bool is_dead = (v < 0) && (-v > RAW_TRIM_DEAD_AIR_US);
                 if(is_dead) {
                     if(in_burst) {
@@ -889,6 +893,7 @@ bool subghz_save_append_raw_segment_from_file(
                 long v = strtol(rp, &endp, 10);
                 if(endp == rp) break;
                 rp = endp;
+                if(*rp == ',') rp++;
                 if(cur >= seg_start && cur < seg_end) {
                     if(out_count == 0) furi_string_set(out, "RAW_Data:");
                     furi_string_cat_printf(out, " %ld", (long)v);
@@ -998,6 +1003,7 @@ void subghz_save_to_file(void* context) {
     furi_assert(context);
     SubGhz* subghz = context;
     if(subghz->load_type_file == SubGhzLoadTypeFileRaw) return;
+    if(subghz->fff_from_history) return;
 
     FlipperFormat* fff = subghz_txrx_get_fff_data(subghz->txrx);
     if(fff) {
@@ -1068,6 +1074,7 @@ void subghz_file_name_clear(SubGhz* subghz) {
     furi_assert(subghz);
     furi_string_set(subghz->file_path, SUBGHZ_APP_FOLDER);
     furi_string_reset(subghz->file_path_tmp);
+    subghz->fff_from_history = false;
 }
 
 bool subghz_path_is_file(FuriString* path) {
@@ -1087,6 +1094,16 @@ void subghz_unlock(SubGhz* subghz) {
 bool subghz_is_locked(SubGhz* subghz) {
     furi_assert(subghz);
     return subghz->lock == SubGhzLockOn;
+}
+
+void subghz_decode_raw_worker_free(SubGhz* subghz) {
+    furi_assert(subghz);
+    if(!subghz->decode_raw_file_worker_encoder) return;
+    if(subghz_file_encoder_worker_is_running(subghz->decode_raw_file_worker_encoder)) {
+        subghz_file_encoder_worker_stop(subghz->decode_raw_file_worker_encoder);
+    }
+    subghz_file_encoder_worker_free(subghz->decode_raw_file_worker_encoder);
+    subghz->decode_raw_file_worker_encoder = NULL;
 }
 
 void subghz_rx_key_state_set(SubGhz* subghz, SubGhzRxKeyState state) {

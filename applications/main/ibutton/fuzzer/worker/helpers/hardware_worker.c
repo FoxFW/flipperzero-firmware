@@ -1,8 +1,8 @@
 #include "hardware_worker.h"
 #include "furi.h"
 
-#include <lib/ibutton/ibutton_worker.h>
-#include <lib/ibutton/ibutton_key.h>
+#include <ibutton/ibutton_worker.h>
+#include <ibutton/ibutton_key.h>
 
 #define TAG "Fuzzer HW worker"
 

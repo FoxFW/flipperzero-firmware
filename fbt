@@ -27,6 +27,12 @@ FBT_GIT_SUBMODULE_SHALLOW="${FBT_GIT_SUBMODULE_SHALLOW:-""}";
 
 FBT_VERBOSE="$FBT_VERBOSE" . "$SCRIPT_PATH/scripts/toolchain/fbtenv.sh";
 
+_fbt_first_arg_lc="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')";
+if [ "$_fbt_first_arg_lc" = "cli" ]; then
+    shift;
+    exec python3 "$SCRIPT_PATH/scripts/serial_cli.py" "$@";
+fi
+
 if [ -z "$FBT_VERBOSE" ]; then
     SCONS_DEFAULT_FLAGS="$SCONS_DEFAULT_FLAGS -Q";
 fi

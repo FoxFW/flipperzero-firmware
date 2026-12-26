@@ -13,7 +13,7 @@ extern "C" {
 
 #define FURI_HAL_NFC_POLLER_FDT_COMP_FC (-500)
 
-#define FURI_HAL_NFC_POLLER_FWT_COMP_FC (FURI_HAL_NFC_POLLER_FDT_COMP_FC)
+#define FURI_HAL_NFC_POLLER_FWT_COMP_FC (-676)
 
 typedef enum {
     FuriHalNfcEventInternalTypeAbort = (1U << 0),
@@ -24,13 +24,15 @@ typedef enum {
         (1U << 3),
     FuriHalNfcEventInternalTypeTransparentDataReceived =
         (1U << 4),
+    FuriHalNfcEventInternalTypeFieldOff =
+        (1U << 5),
 } FuriHalNfcEventInternalType;
 
 #define FURI_HAL_NFC_EVENT_INTERNAL_ALL                                   \
     ((FuriHalNfcEventInternalTypeAbort | FuriHalNfcEventInternalTypeIrq | \
       FuriHalNfcEventInternalTypeTimerFwtExpired |                        \
       FuriHalNfcEventInternalTypeTimerBlockTxExpired |                    \
-      FuriHalNfcEventInternalTypeTransparentDataReceived))
+      FuriHalNfcEventInternalTypeTransparentDataReceived | FuriHalNfcEventInternalTypeFieldOff))
 
 typedef struct {
     FuriThreadId thread;
@@ -41,6 +43,7 @@ typedef struct {
     FuriMutex* mutex;
     FuriHalNfcMode mode;
     FuriHalNfcTech tech;
+    bool supply_3v;
 } FuriHalNfc;
 
 extern FuriHalNfc furi_hal_nfc;
@@ -48,6 +51,8 @@ extern FuriHalNfc furi_hal_nfc;
 void furi_hal_nfc_event_init(void);
 
 void furi_hal_nfc_event_set(FuriHalNfcEventInternalType event);
+
+void furi_hal_nfc_chip_setup(const FuriHalSpiBusHandle* handle);
 
 void furi_hal_nfc_init_gpio_isr(void);
 
@@ -63,7 +68,7 @@ void furi_hal_nfc_transparent_mode_exit(const FuriHalSpiBusHandle* handle);
 
 uint32_t furi_hal_nfc_get_irq(const FuriHalSpiBusHandle* handle);
 
-bool furi_hal_nfc_event_wait_for_specific_irq(
+uint32_t furi_hal_nfc_event_wait_for_specific_irq(
     const FuriHalSpiBusHandle* handle,
     uint32_t mask,
     uint32_t timeout_ms);
@@ -72,10 +77,12 @@ FuriHalNfcEvent furi_hal_nfc_wait_event_common(uint32_t timeout_ms);
 
 FuriHalNfcError furi_hal_nfc_common_listener_rx_start(const FuriHalSpiBusHandle* handle);
 
-FuriHalNfcError furi_hal_nfc_common_fifo_tx(
+uint32_t furi_hal_nfc_common_fifo_tx(
     const FuriHalSpiBusHandle* handle,
     const uint8_t* tx_data,
     size_t tx_bits);
+
+void furi_hal_nfc_listener_tx_check_field(uint32_t irq);
 
 FuriHalNfcError furi_hal_nfc_common_fifo_rx(
     const FuriHalSpiBusHandle* handle,

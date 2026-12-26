@@ -9,17 +9,12 @@
 #define EVT_GENERATE     0xD0u
 #define EVT_PARAM_STRING 0xD1u
 #define EVT_TEXT_DONE    0xD2u
-#define EVT_PROGRESS     0xD3u
-#define EVT_ERROR        0xD4u
-#define EVT_RESULT_DONE  0xD5u
 
-static TagTinkerWifiBmpWriter s_bmp_writer;
 static int8_t s_string_param_being_edited = -1;
+static bool s_sub_view_shown = false;
 
 static TagTinkerWifiPlugin* current_plugin(TagTinkerApp* app) {
-    if(app->wifi_selected_plugin < 0) return NULL;
-    TagTinkerWifiPlugin* arr = (TagTinkerWifiPlugin*)app->wifi_plugins;
-    return &arr[app->wifi_selected_plugin];
+    return app->wifi_plugin;
 }
 
 static VariableItem* s_param_items[6];
@@ -162,83 +157,31 @@ static void open_text_input_for_param(TagTinkerApp* app, uint8_t i) {
     text_input_set_result_callback(
         app->text_input, text_done_cb, app, s_text_buf, sizeof(s_text_buf), false);
     view_dispatcher_switch_to_view(app->view_dispatcher, TagTinkerViewTextInput);
+    s_sub_view_shown = true;
 }
 
-static TtWifiEventCb s_prev_cb;
-static void*         s_prev_user;
-
-static void run_event_cb(const TtWifiEvent* e, void* user) {
-    TagTinkerApp* app = user;
-    switch(e->type) {
-    case TtWifiEvtProgress:
-        app->wifi_progress_pct = (uint8_t)e->u0;
-        strncpy(app->wifi_progress_msg, e->str0 ? e->str0 : "",
-                sizeof(app->wifi_progress_msg) - 1);
-        view_dispatcher_send_custom_event(app->view_dispatcher, EVT_PROGRESS);
-        break;
-    case TtWifiEvtResultBegin: {
-        uint16_t w = (uint16_t)(e->u0 & 0xFFFFu);
-        uint16_t h = (uint16_t)(e->u0 >> 16);
-        uint8_t  pl = (uint8_t)(e->u1 ? e->u1 : 1);
-
-        uint8_t ar = 0xE0, ag = 0x10, ab = 0x10;
-        if(app->selected_target >= 0 && app->selected_target < app->target_count) {
-            const TagTinkerTarget* t = &app->targets[app->selected_target];
-            if(t->profile.color == TagTinkerTagColorYellow) {
-                ar = 0xF0; ag = 0xC0; ab = 0x10;
-            }
-        }
-        if(!tagtinker_wifi_bmp_open(&s_bmp_writer, w, h, pl, ar, ag, ab)) {
-            strncpy(app->wifi_last_error, "BMP open failed",
-                    sizeof(app->wifi_last_error) - 1);
-            view_dispatcher_send_custom_event(app->view_dispatcher, EVT_ERROR);
-        }
-        break;
-    }
-    case TtWifiEvtResultChunk:
-        tagtinker_wifi_bmp_chunk(&s_bmp_writer, e->data, e->data_len);
-        break;
-    case TtWifiEvtResultEnd:
-        if(!tagtinker_wifi_bmp_close(&s_bmp_writer)) {
-            strncpy(app->wifi_last_error, "BMP write failed",
-                    sizeof(app->wifi_last_error) - 1);
-            view_dispatcher_send_custom_event(app->view_dispatcher, EVT_ERROR);
-        } else {
-            view_dispatcher_send_custom_event(app->view_dispatcher, EVT_RESULT_DONE);
-        }
-        break;
-    case TtWifiEvtError:
-        strncpy(app->wifi_last_error, e->str0 ? e->str0 : "Unknown error",
-                sizeof(app->wifi_last_error) - 1);
-        view_dispatcher_send_custom_event(app->view_dispatcher, EVT_ERROR);
-        break;
-    case TtWifiEvtLinkLost:
-        strncpy(app->wifi_last_error, "Dev board went silent",
-                sizeof(app->wifi_last_error) - 1);
-        view_dispatcher_send_custom_event(app->view_dispatcher, EVT_ERROR);
-        break;
-    default:
-
-        if(s_prev_cb) s_prev_cb(e, s_prev_user);
-        break;
-    }
+static void show_popup(TagTinkerApp* app, const char* header, const char* text) {
+    popup_reset(app->popup);
+    popup_set_header(app->popup, header, 64, 6, AlignCenter, AlignTop);
+    popup_set_text(app->popup, text, 64, 32, AlignCenter, AlignCenter);
+    view_dispatcher_switch_to_view(app->view_dispatcher, TagTinkerViewPopup);
+    s_sub_view_shown = true;
 }
 
 static void show_progress_popup(TagTinkerApp* app) {
-    popup_reset(app->popup);
-    popup_set_header(app->popup, "WiFi Plugin", 64, 6, AlignCenter, AlignTop);
-    char body[120];
-    snprintf(body, sizeof(body), "%u%%\n%s", app->wifi_progress_pct,
-             app->wifi_progress_msg);
-    popup_set_text(app->popup, body, 64, 32, AlignCenter, AlignCenter);
-    view_dispatcher_switch_to_view(app->view_dispatcher, TagTinkerViewPopup);
+    snprintf(
+        app->wifi_popup_text,
+        sizeof(app->wifi_popup_text),
+        "%u%%\n%s",
+        app->wifi_progress_pct,
+        app->wifi_progress_msg);
+    show_popup(app, "WiFi Plugin", app->wifi_popup_text);
 }
 
-static void show_error_popup(TagTinkerApp* app) {
-    popup_reset(app->popup);
-    popup_set_header(app->popup, "Error", 64, 6, AlignCenter, AlignTop);
-    popup_set_text(app->popup, app->wifi_last_error, 64, 32, AlignCenter, AlignCenter);
-    view_dispatcher_switch_to_view(app->view_dispatcher, TagTinkerViewPopup);
+static void show_params(TagTinkerApp* app) {
+    s_sub_view_shown = false;
+    build_param_list(app);
+    view_dispatcher_switch_to_view(app->view_dispatcher, TagTinkerViewVarItemList);
 }
 
 static void start_run(TagTinkerApp* app) {
@@ -267,14 +210,13 @@ static void start_run(TagTinkerApp* app) {
     }
 
     app->wifi_progress_pct = 0;
-    snprintf(app->wifi_progress_msg, sizeof(app->wifi_progress_msg), "Starting...");
+    app->wifi_progress_msg = "Starting...";
     app->wifi_last_error[0] = 0;
     app->wifi_run_in_flight = true;
 
     show_progress_popup(app);
 
-    tagtinker_wifi_run_plugin((TagTinkerWifi*)app->wifi,
-                              p->index, tw, th, accent, kv, n);
+    tagtinker_wifi_run_plugin(app->wifi, p->id, tw, th, accent, kv, n);
 }
 
 void tagtinker_scene_wifi_run_on_enter(void* ctx) {
@@ -283,18 +225,19 @@ void tagtinker_scene_wifi_run_on_enter(void* ctx) {
 
     memset(app->wifi_param_values, 0, sizeof(app->wifi_param_values));
 
-    if(app->wifi) {
-        tagtinker_wifi_set_callback(
-            (TagTinkerWifi*)app->wifi, run_event_cb, app,
-            &s_prev_cb, &s_prev_user);
-    }
-
-    build_param_list(app);
-    view_dispatcher_switch_to_view(app->view_dispatcher, TagTinkerViewVarItemList);
+    show_params(app);
 }
 
 bool tagtinker_scene_wifi_run_on_event(void* ctx, SceneManagerEvent event) {
     TagTinkerApp* app = ctx;
+    if(event.type == SceneManagerEventTypeBack && s_sub_view_shown) {
+        if(app->wifi_run_in_flight) {
+            app->wifi_run_in_flight = false;
+            tagtinker_wifi_cancel(app->wifi);
+        }
+        show_params(app);
+        return true;
+    }
     if(event.type != SceneManagerEventTypeCustom) return false;
 
     switch(event.event) {
@@ -310,29 +253,30 @@ bool tagtinker_scene_wifi_run_on_event(void* ctx, SceneManagerEvent event) {
             app->wifi_param_values[i][sizeof(app->wifi_param_values[i]) - 1] = 0;
         }
         s_string_param_being_edited = -1;
-        build_param_list(app);
-        view_dispatcher_switch_to_view(app->view_dispatcher, TagTinkerViewVarItemList);
+        show_params(app);
         return true;
     }
     case EVT_GENERATE:
         start_run(app);
         return true;
-    case EVT_PROGRESS:
+    case TAGTINKER_EVT_WIFI_PROGRESS:
         if(app->wifi_run_in_flight) show_progress_popup(app);
         return true;
-    case EVT_ERROR:
-        app->wifi_run_in_flight = false;
-        tagtinker_wifi_bmp_abort(&s_bmp_writer);
-        show_error_popup(app);
+    case TAGTINKER_EVT_WIFI_ERROR:
+        if(app->wifi_run_in_flight) {
+            app->wifi_run_in_flight = false;
+            show_popup(app, "Error", app->wifi_last_error);
+        }
         return true;
-    case EVT_RESULT_DONE: {
+    case TAGTINKER_EVT_WIFI_DONE: {
+        if(!app->wifi_run_in_flight) return true;
         app->wifi_run_in_flight = false;
 
         if(app->selected_target < 0 || app->selected_target >= app->target_count) {
             strncpy(app->wifi_last_error,
                     "No saved tags - scan one in Targeted Payloads first",
                     sizeof(app->wifi_last_error) - 1);
-            show_error_popup(app);
+            show_popup(app, "Error", app->wifi_last_error);
             return true;
         }
         const TagTinkerTarget* t = &app->targets[app->selected_target];
@@ -348,13 +292,9 @@ bool tagtinker_scene_wifi_run_on_event(void* ctx, SceneManagerEvent event) {
 void tagtinker_scene_wifi_run_on_exit(void* ctx) {
     TagTinkerApp* app = ctx;
 
-    if(app->wifi && s_prev_cb) {
-        tagtinker_wifi_set_callback(
-            (TagTinkerWifi*)app->wifi, s_prev_cb, s_prev_user, NULL, NULL);
-        s_prev_cb = NULL; s_prev_user = NULL;
-    }
-
-    tagtinker_wifi_bmp_abort(&s_bmp_writer);
+    if(app->wifi_run_in_flight && app->wifi) tagtinker_wifi_cancel(app->wifi);
+    app->wifi_run_in_flight = false;
+    s_sub_view_shown = false;
     variable_item_list_reset(app->var_item_list);
     popup_reset(app->popup);
     text_input_reset(app->text_input);

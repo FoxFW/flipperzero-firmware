@@ -51,7 +51,7 @@ static bool showerror_on_event(SceneManagerEvent event) {
         if(scene_state == SubGhzCustomEventManagerSet) {
             return false;
         } else {
-            g_api->nav(g_api->ctx, SubGhzConfigNavSearchPrev, SubGhzConfigSceneStart);
+            g_api->nav(g_api->ctx, SubGhzConfigNavSearchPrevOrPrevious, SubGhzConfigSceneStart);
         }
         return true;
     } else if(event.type == SceneManagerEventTypeCustom) {
@@ -64,7 +64,7 @@ static bool showerror_on_event(SceneManagerEvent event) {
             if(scene_state == SubGhzCustomEventManagerSet) {
                 g_api->nav(g_api->ctx, SubGhzConfigNavPreviousOrStop, SubGhzConfigSceneNone);
             } else {
-                g_api->nav(g_api->ctx, SubGhzConfigNavSearchPrev, SubGhzConfigSceneStart);
+                g_api->nav(g_api->ctx, SubGhzConfigNavSearchPrevOrPrevious, SubGhzConfigSceneStart);
             }
             return true;
         }

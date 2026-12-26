@@ -13,7 +13,7 @@
 static const SubGhzBlockConst subghz_protocol_nice_flo_const = {
     .te_short = 700,
     .te_long = 1400,
-    .te_delta = 200,
+    .te_delta = 250,
     .min_count_bit_for_found = 12,
 };
 
@@ -80,7 +80,7 @@ void subghz_protocol_decoder_nice_flo_feed(void* context, bool level, uint32_t d
     switch(instance->decoder.parser_step) {
     case NiceFloDecoderStepReset:
         if((!level) && (DURATION_DIFF(duration, subghz_protocol_nice_flo_const.te_short * 36) <
-                        subghz_protocol_nice_flo_const.te_delta * 36)) {
+                        subghz_protocol_nice_flo_const.te_delta * 29)) {
 
             instance->decoder.parser_step = NiceFloDecoderStepFoundStartBit;
         }

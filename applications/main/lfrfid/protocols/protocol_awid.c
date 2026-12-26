@@ -60,7 +60,10 @@ static bool protocol_awid_can_be_decoded(uint8_t* data) {
 
         if(data[0] != 0b00000001 || data[AWID_ENCODED_DATA_LAST] != 0b00000001) break;
 
-        bool parity_error = bit_lib_test_parity(data, 8, 88, BitLibParityOdd, 4);
+        bool parity_error = false;
+        for(size_t i = 0; i < 88 && !parity_error; i += 4) {
+            parity_error = bit_lib_test_parity_32(bit_lib_get_bits(data, 8 + i, 4), BitLibParityOdd);
+        }
         if(parity_error) break;
 
         bit_lib_remove_bit_every_nth(data, 8, 88, 4);

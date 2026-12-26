@@ -10,8 +10,14 @@ void nfc_scene_des_auth_key_input_on_enter(void* context) {
     NfcApp* nfc = context;
 
     NfcProtocol protocol = nfc_device_get_protocol(nfc->nfc_device);
-    uint8_t* key = (protocol == NfcProtocolFelica) ? nfc->felica_auth->card_key.data :
-                                                     nfc->mf_ul_auth->tdes_key.data;
+    uint8_t* key = nfc->mf_ul_auth->tdes_key.data;
+    if(protocol == NfcProtocolFelica) {
+        key = nfc->felica_auth->card_key.data;
+    } else {
+        const MfUltralightData* data =
+            nfc_device_get_data(nfc->nfc_device, NfcProtocolMfUltralight);
+        if(data->type == MfUltralightTypeUltralightAES) key = nfc->mf_ul_auth->aes_key.data;
+    }
 
     ByteInput* byte_input = nfc->byte_input;
     byte_input_set_header_text(byte_input, "Enter key in hex");

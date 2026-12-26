@@ -3,6 +3,7 @@
 #include <gui/gui_i.h>
 #include <assets_icons.h>
 #include <notification/notification_app.h>
+#include <toolbox/heap_alloc_guard.h>
 #include <screen_color/screen_color_settings.h>
 
 #include <flipper.pb.h>
@@ -67,6 +68,7 @@ typedef struct {
 
     PB_Main* transmit_frame;
     FuriThread* transmit_thread;
+    uint32_t stream_interval_ms;
 
     bool virtual_display_not_empty;
     bool is_streaming;
@@ -117,6 +119,9 @@ static void rpc_system_gui_screen_stream_frame_callback(
     furi_assert(context);
 
     RpcGuiSystem* rpc_gui = (RpcGuiSystem*)context;
+    if(!rpc_gui->is_streaming || !rpc_gui->transmit_frame || !rpc_gui->transmit_thread) {
+        return;
+    }
     uint8_t* buffer = rpc_gui->transmit_frame->content.gui_screen_frame.data->bytes;
 
     furi_assert(size == rpc_gui->transmit_frame->content.gui_screen_frame.data->size);
@@ -147,23 +152,30 @@ static int32_t rpc_system_gui_screen_stream_frame_transmit_thread(void* context)
 
     RpcGuiSystem* rpc_gui = (RpcGuiSystem*)context;
 
-    uint32_t transmit_time = 0;
+    uint32_t flags = 0;
     while(true) {
-        uint32_t flags =
-            furi_thread_flags_wait(RpcGuiWorkerFlagAny, FuriFlagWaitAny, FuriWaitForever);
-
-        if(flags & RpcGuiWorkerFlagTransmit) {
-            transmit_time = furi_get_tick();
-            rpc_send(rpc_gui->session, rpc_gui->transmit_frame);
-            transmit_time = furi_get_tick() - transmit_time;
-
-            uint32_t extra_delay = transmit_time / 20;
-            if(extra_delay > 500) extra_delay = 500;
-            if(extra_delay) furi_delay_tick(extra_delay);
+        if(!flags) {
+            flags = furi_thread_flags_wait(RpcGuiWorkerFlagAny, FuriFlagWaitAny, FuriWaitForever);
         }
+        if(flags & RpcGuiWorkerFlagExit) break;
+        flags = 0;
 
-        if(flags & RpcGuiWorkerFlagExit) {
-            break;
+        uint32_t transmit_time = furi_get_tick();
+        rpc_send(rpc_gui->session, rpc_gui->transmit_frame);
+        transmit_time = furi_get_tick() - transmit_time;
+
+        uint32_t extra_delay = transmit_time / 20;
+        if(extra_delay > 500) extra_delay = 500;
+        uint32_t min_gap = furi_ms_to_ticks(rpc_gui->stream_interval_ms);
+        if(min_gap > transmit_time + extra_delay) extra_delay = min_gap - transmit_time;
+
+        uint32_t gap_start = furi_get_tick();
+        uint32_t gap_spent = 0;
+        while(gap_spent < extra_delay && !(flags & RpcGuiWorkerFlagExit)) {
+            uint32_t waited = furi_thread_flags_wait(
+                RpcGuiWorkerFlagAny, FuriFlagWaitAny, extra_delay - gap_spent);
+            if(!(waited & FuriFlagError)) flags |= waited;
+            gap_spent = furi_get_tick() - gap_start;
         }
     }
 
@@ -188,9 +200,12 @@ static void rpc_system_gui_start_screen_stream_process(const PB_Main* request, v
 
         rpc_gui->is_streaming = true;
         rpc_gui->suppressed_frame_sent = false;
+        rpc_gui->stream_interval_ms =
+            request->content.gui_start_screen_stream_request.interval_ms;
         rpc_gui_screen_stream_mark_active(true);
         size_t framebuffer_size = gui_get_framebuffer_size(rpc_gui->gui);
 
+        bool guarded = heap_alloc_guard_try_lock(1000);
         rpc_gui->transmit_frame = malloc(sizeof(PB_Main));
         rpc_gui->transmit_frame->which_content = PB_Main_gui_screen_frame_tag;
         rpc_gui->transmit_frame->command_status = PB_CommandStatus_OK;
@@ -201,6 +216,7 @@ static void rpc_system_gui_start_screen_stream_process(const PB_Main* request, v
         rpc_gui->transmit_thread = furi_thread_alloc_ex(
             "GuiRpcWorker", 1024, rpc_system_gui_screen_stream_frame_transmit_thread, rpc_gui);
         furi_thread_start(rpc_gui->transmit_thread);
+        if(guarded) heap_alloc_guard_unlock();
 
         gui_add_framebuffer_callback(
             rpc_gui->gui, rpc_system_gui_screen_stream_frame_callback, context);

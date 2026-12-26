@@ -10,7 +10,7 @@ void nfc_comparator_physical_finder_scan_scene_on_enter(void* context) {
     popup_set_context(nfc_comparator->views.popup, nfc_comparator);
     view_dispatcher_switch_to_view(nfc_comparator->view_dispatcher, NfcComparatorView_Popup);
 
-    nfc_comparator->workers.compare_checks->nfc_card_path = furi_string_alloc();
+    furi_string_reset(nfc_comparator->workers.compare_checks->nfc_card_path);
 
     nfc_comparator->workers.finder_worker = nfc_comparator_finder_worker_alloc(
         nfc_comparator->workers.compare_checks, &nfc_comparator->workers.finder_settings);

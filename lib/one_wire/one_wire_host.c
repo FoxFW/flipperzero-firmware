@@ -1,4 +1,5 @@
 #include <furi.h>
+#include <furi_hal_cortex.h>
 
 #include "one_wire_host.h"
 
@@ -53,6 +54,21 @@ static const OneWireHostTimings onewire_host_timings_tm01x = {
     .i = 140,
     .j = 410,
 };
+
+static const OneWireHostTimings onewire_host_timings_short_write_0 = {
+    .a = 9,
+    .b = 64,
+    .c = 40,
+    .d = 38,
+    .e = 9,
+    .f = 55,
+    .g = 0,
+    .h = 480,
+    .i = 70,
+    .j = 410,
+};
+
+#define ONEWIRE_HOST_LOW_DEBOUNCE_US 30
 
 struct OneWireHost {
     const GpioPin* gpio_pin;
@@ -157,14 +173,12 @@ void onewire_host_write_bit(OneWireHost* host, bool value) {
     const OneWireHostTimings* timings = host->timings;
 
     if(value) {
-
         furi_hal_gpio_write(host->gpio_pin, false);
         furi_delay_us(timings->a);
 
         furi_hal_gpio_write(host->gpio_pin, true);
         furi_delay_us(timings->b);
     } else {
-
         furi_hal_gpio_write(host->gpio_pin, false);
         furi_delay_us(timings->c);
 
@@ -245,9 +259,7 @@ bool onewire_host_search(OneWireHost* host, uint8_t* new_addr, OneWireHostSearch
     search_result = 0;
 
     if(!host->last_device_flag) {
-
         if(!onewire_host_reset(host)) {
-
             host->last_discrepancy = 0;
             host->last_device_flag = false;
             host->last_family_discrepancy = 0;
@@ -264,23 +276,19 @@ bool onewire_host_search(OneWireHost* host, uint8_t* new_addr, OneWireHostSearch
         }
 
         do {
-
             id_bit = onewire_host_read_bit(host);
             cmp_id_bit = onewire_host_read_bit(host);
 
             if((id_bit == 1) && (cmp_id_bit == 1))
                 break;
             else {
-
                 if(id_bit != cmp_id_bit)
                     search_direction = id_bit;
                 else {
-
                     if(id_bit_number < host->last_discrepancy)
                         search_direction =
                             ((host->saved_rom[rom_byte_number] & rom_byte_mask) > 0);
                     else
-
                         search_direction = (id_bit_number == host->last_discrepancy);
 
                     if(search_direction == 0) {
@@ -308,7 +316,6 @@ bool onewire_host_search(OneWireHost* host, uint8_t* new_addr, OneWireHostSearch
         } while(rom_byte_number < 8);
 
         if(!(id_bit_number < 65)) {
-
             host->last_discrepancy = last_zero;
 
             if(host->last_discrepancy == 0) host->last_device_flag = true;
@@ -346,4 +353,25 @@ void onewire_host_set_timings_tm01x(OneWireHost* host) {
     furi_check(host);
 
     host->timings = &onewire_host_timings_tm01x;
+}
+
+void onewire_host_set_timings_short_write_0(OneWireHost* host) {
+    furi_check(host);
+
+    host->timings = &onewire_host_timings_short_write_0;
+}
+
+bool onewire_host_wait_for_low(OneWireHost* host, uint32_t timeout_us) {
+    furi_check(host);
+
+    const FuriHalCortexTimer timer = furi_hal_cortex_timer_get(timeout_us);
+
+    while(!furi_hal_cortex_timer_is_expired(timer)) {
+        if(furi_hal_gpio_read(host->gpio_pin)) continue;
+
+        furi_delay_us(ONEWIRE_HOST_LOW_DEBOUNCE_US);
+        if(!furi_hal_gpio_read(host->gpio_pin)) return true;
+    }
+
+    return false;
 }

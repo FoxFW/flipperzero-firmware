@@ -81,7 +81,7 @@ static void message_draw_cb(Canvas* canvas, void* model) {
         canvas_draw_str_aligned(canvas, 64, 10, AlignCenter, AlignCenter, "Portal Disabled");
         canvas_set_font(canvas, FontSecondary);
         canvas_draw_str_aligned(canvas, 64, 23, AlignCenter, AlignCenter, "Attacks are OFF in");
-        canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignCenter, "FoxHub");
+        canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignCenter, "FoxHUB");
         canvas_draw_str_aligned(canvas, 64, 41, AlignCenter, AlignCenter, "-> Settings to enable");
 
         message_draw_two_buttons(

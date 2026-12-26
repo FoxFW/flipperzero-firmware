@@ -114,6 +114,13 @@ static void message_draw_cb(Canvas* canvas, void* model) {
         return;
     }
 
+    if(app->message_view_wifi_not_connected) {
+        canvas_draw_str_aligned(canvas, 64, 16, AlignCenter, AlignCenter, "WiFi not connected");
+        canvas_draw_str_aligned(canvas, 64, 28, AlignCenter, AlignCenter, "Open FoxHUB to connect");
+        message_draw_one_button(canvas, "FoxHUB");
+        return;
+    }
+
     canvas_draw_str_aligned(canvas, 64, 14, AlignCenter, AlignCenter, "Fox ESP32 Firmware");
     canvas_draw_str_aligned(canvas, 64, 25, AlignCenter, AlignCenter, "required on ESP32");
     canvas_draw_str_aligned(canvas, 64, 36, AlignCenter, AlignCenter, "connected via GPIO.");
@@ -147,6 +154,30 @@ static bool message_input_cb(InputEvent* event, void* context) {
             app->message_view_portal_running = false;
             app_switch_to_menu(app, MenuContextMain);
             return true;
+        default:
+            return false;
+        }
+    }
+
+    if(app->message_view_wifi_not_connected) {
+        switch(event->key) {
+        case InputKeyOk: {
+            Loader* loader = furi_record_open(RECORD_LOADER);
+            loader_enqueue_launch(
+                loader,
+                EXT_PATH("apps/Fox/ESP32/foxhub.fap"),
+                "WIFICONN",
+                LoaderDeferredLaunchFlagGui);
+            furi_record_close(RECORD_LOADER);
+            view_dispatcher_stop(app->view_dispatcher);
+            return true;
+        }
+        case InputKeyUp:
+        case InputKeyDown:
+        case InputKeyLeft:
+        case InputKeyRight:
+            return true;
+        case InputKeyBack:
         default:
             return false;
         }
@@ -231,6 +262,7 @@ void message_view_free(View* view) {
 void message_view_show_detecting(App* app) {
     app->message_view_detecting = true;
     app->message_view_portal_running = false;
+    app->message_view_wifi_not_connected = false;
     app->current_view = FoxDownloaderViewMessage;
     view_dispatcher_switch_to_view(app->view_dispatcher, FoxDownloaderViewMessage);
 }
@@ -274,6 +306,19 @@ void message_view_show_portal_running(App* app) {
     app->message_view_serial_retry_failed = false;
     app->message_view_not_detected_focus_left = false;
     app->message_view_portal_running      = true;
+    app->message_view_wifi_not_connected  = false;
+    app->current_view = FoxDownloaderViewMessage;
+    view_dispatcher_switch_to_view(app->view_dispatcher, FoxDownloaderViewMessage);
+}
+
+void message_view_show_wifi_not_connected(App* app) {
+    app->message_view_detecting           = false;
+    app->message_view_serial_busy         = false;
+    app->message_view_serial_retrying     = false;
+    app->message_view_serial_retry_failed = false;
+    app->message_view_not_detected_focus_left = false;
+    app->message_view_portal_running      = false;
+    app->message_view_wifi_not_connected  = true;
     app->current_view = FoxDownloaderViewMessage;
     view_dispatcher_switch_to_view(app->view_dispatcher, FoxDownloaderViewMessage);
 }

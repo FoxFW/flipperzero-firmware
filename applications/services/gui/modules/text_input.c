@@ -15,7 +15,7 @@ typedef enum {
 } TextInputLayer;
 
 typedef struct {
-    const char* header;
+    FuriString* header;
     char* text_buffer;
     size_t text_buffer_size;
     size_t minimum_length;
@@ -213,7 +213,7 @@ static void draw_text_field(Canvas* canvas, TextInputModel* model) {
 
     size_t cursor = model->cursor_pos > full_len ? full_len : model->cursor_pos;
 
-    canvas_draw_str(canvas, 2, 7, model->header);
+    canvas_draw_str(canvas, 2, 7, furi_string_get_cstr(model->header));
     if(model->in_text) {
         elements_slightly_rounded_frame(canvas, 0, 7, 128, 14);
     }
@@ -542,7 +542,10 @@ TextInput* text_input_alloc(void) {
     with_view_model(
         text_input->view,
         TextInputModel * model,
-        { model->validator_text = furi_string_alloc(); },
+        {
+            model->header = furi_string_alloc();
+            model->validator_text = furi_string_alloc();
+        },
         false);
 
     text_input_reset(text_input);
@@ -555,7 +558,10 @@ void text_input_free(TextInput* text_input) {
     with_view_model(
         text_input->view,
         TextInputModel * model,
-        { furi_string_free(model->validator_text); },
+        {
+            furi_string_free(model->header);
+            furi_string_free(model->validator_text);
+        },
         false);
 
     furi_timer_stop(text_input->timer);
@@ -574,7 +580,7 @@ void text_input_reset(TextInput* text_input) {
         text_input->view,
         TextInputModel * model,
         {
-            model->header = "";
+            furi_string_reset(model->header);
             model->layer = TextInputLayerLetters;
             model->in_buttons = false;
             model->in_text = false;
@@ -677,5 +683,9 @@ void* text_input_get_validator_callback_context(TextInput* text_input) {
 
 void text_input_set_header_text(TextInput* text_input, const char* text) {
     furi_check(text_input);
-    with_view_model(text_input->view, TextInputModel * model, { model->header = text; }, true);
+    with_view_model(
+        text_input->view,
+        TextInputModel * model,
+        { furi_string_set(model->header, text ? text : ""); },
+        true);
 }

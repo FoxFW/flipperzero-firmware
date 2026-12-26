@@ -5,7 +5,8 @@
 #include <dialogs/dialogs.h>
 #include <assets_icons.h>
 
-#define APPS_COUNT (0)
+static const char* const favorite_internal_apps[] = {"Sub-GHz"};
+#define APPS_COUNT (COUNT_OF(favorite_internal_apps))
 
 #define DEFAULT_INDEX         (0)
 #define EXTERNAL_BROWSER_NAME ("Apps Menu (Default)")
@@ -22,8 +23,7 @@
 #define PRESELECTED_SPECIAL 0xffffffff
 
 static const char* favorite_fap_get_app_name(size_t i) {
-    UNUSED(i);
-    return NULL;
+    return (i < APPS_COUNT) ? favorite_internal_apps[i] : NULL;
 }
 
 static bool favorite_fap_selector_item_callback(
@@ -78,6 +78,15 @@ void desktop_settings_scene_favorite_on_enter(void* context) {
         desktop_settings_scene_favorite_submenu_callback,
         app);
 
+    for(size_t i = 0; i < APPS_COUNT; i++) {
+        submenu_add_item(
+            submenu,
+            favorite_internal_apps[i],
+            MAIN_LIST_APPLICATION_OFFSET + i,
+            desktop_settings_scene_favorite_submenu_callback,
+            app);
+    }
+
     submenu_add_item(
         submenu,
         EXTERNAL_APPLICATION_NAME,
@@ -94,6 +103,11 @@ void desktop_settings_scene_favorite_on_enter(void* context) {
             pre_select_item = NONE_APPLICATION_INDEX;
         } else {
             pre_select_item = EXTERNAL_APPLICATION_INDEX;
+            for(size_t i = 0; i < APPS_COUNT; i++) {
+                if(strcmp(curr_favorite_app->name_or_path, favorite_internal_apps[i]) == 0) {
+                    pre_select_item = MAIN_LIST_APPLICATION_OFFSET + i;
+                }
+            }
         }
     }
 

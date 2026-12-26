@@ -35,6 +35,7 @@ message ScreenFrame {
 }
 
 message StartScreenStreamRequest {
+    uint32 interval_ms = 1;
 }
 
 message StopScreenStreamRequest {

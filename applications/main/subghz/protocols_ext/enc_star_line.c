@@ -470,6 +470,9 @@ void* subghz_protocol_encoder_star_line_alloc(SubGhzEnvironment* environment) {
 void subghz_protocol_encoder_star_line_free(void* context) {
     furi_check(context);
     SubGhzProtocolEncoderStarLine* instance = context;
+    uint8_t kl_type = instance->keystore->kl_type;
+    subghz_keystore_reset_kl(instance->keystore);
+    instance->keystore->kl_type = kl_type;
     furi_string_free(instance->manufacture_from_file);
     free(instance->encoder.upload);
     free(instance);
@@ -534,7 +537,7 @@ SubGhzProtocolStatus
                 nibble = c - 'a' + 10;
             } else {
                 FURI_LOG_E(TAG, "Invalid hex character: %c", c);
-                furi_string_free(temp_str);
+                hex_pos = 0;
                 break;
             }
 

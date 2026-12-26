@@ -58,7 +58,7 @@
 #include <nfc/nfc_listener.h>
 
 #include <nfc/nfc_device.h>
-#include <nfc/helpers/nfc_data_generator.h>
+#include "helpers/nfc_data_generator.h"
 #include <toolbox/keys_dict.h>
 
 #include <gui/modules/validators.h>
@@ -144,6 +144,7 @@ typedef enum {
 typedef struct {
     bool copy_key;
     NfcMfUltralightCWriteDictState dict_state;
+    uint8_t aes_keys_tried;
 } NfcMfUltralightCWriteContext;
 
 typedef struct {
@@ -272,6 +273,8 @@ bool nfc_delete_shadow_file(NfcApp* instance);
 bool nfc_save(NfcApp* instance);
 
 bool nfc_delete(NfcApp* instance);
+
+bool nfc_delete_file(NfcApp* instance, const FuriString* path);
 
 bool nfc_load_from_file_select(NfcApp* instance);
 

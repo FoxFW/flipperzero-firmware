@@ -30,7 +30,7 @@ static const SubGhzBlockConst subghz_protocol_keeloq_const = {
 };
 
 #define KEELOQ_TE_FAST 200u
-#define KEELOQ_TE_FAST_GAP_DELTA 450u
+#define KEELOQ_TE_FAST_GAP_DELTA 350u
 
 static inline uint32_t subghz_protocol_keeloq_te_delta(uint32_t te) {
     return (te * (uint32_t)subghz_protocol_keeloq_const.te_delta) /
@@ -568,6 +568,9 @@ void* subghz_protocol_decoder_keeloq_alloc(SubGhzEnvironment* environment) {
 void subghz_protocol_decoder_keeloq_free(void* context) {
     furi_assert(context);
     SubGhzProtocolDecoderKeeloq* instance = context;
+    if(instance->keystore->mfname == furi_string_get_cstr(instance->manufacture_from_file)) {
+        instance->keystore->mfname = "";
+    }
     furi_string_free(instance->manufacture_from_file);
 
     free(instance);
@@ -633,7 +636,11 @@ void subghz_protocol_decoder_keeloq_feed(void* context, bool level, uint32_t dur
         break;
     case KeeloqDecoderStepCheckDuration:
         if(!level) {
-            if(duration >= (instance->te * 2 + subghz_protocol_keeloq_te_delta(instance->te))) {
+            const uint32_t te_delta = subghz_protocol_keeloq_te_delta(instance->te);
+            const uint32_t period_delta = (instance->te == subghz_protocol_keeloq_const.te_short) ?
+                                              (te_delta * 3) :
+                                              ((te_delta * 3) / 2);
+            if(duration >= (instance->te * 2 + te_delta)) {
 
                 instance->decoder.parser_step = KeeloqDecoderStepReset;
                 if((instance->decoder.decode_count_bit >=
@@ -653,10 +660,10 @@ void subghz_protocol_decoder_keeloq_feed(void* context, bool level, uint32_t dur
                 }
                 break;
             } else if(
-                (DURATION_DIFF(instance->decoder.te_last, instance->te) <
-                 subghz_protocol_keeloq_te_delta(instance->te)) &&
-                (DURATION_DIFF(duration, instance->te * 2) <
-                 subghz_protocol_keeloq_te_delta(instance->te) * 2)) {
+                (DURATION_DIFF(instance->decoder.te_last, instance->te) < te_delta) &&
+                (DURATION_DIFF(duration, instance->te * 2) < te_delta * 2) &&
+                (DURATION_DIFF(instance->decoder.te_last + duration, instance->te * 3) <
+                 period_delta)) {
                 if(instance->decoder.decode_count_bit <
                    subghz_protocol_keeloq_const.min_count_bit_for_found) {
                     subghz_protocol_blocks_add_bit(&instance->decoder, 1);
@@ -665,10 +672,10 @@ void subghz_protocol_decoder_keeloq_feed(void* context, bool level, uint32_t dur
                 }
                 instance->decoder.parser_step = KeeloqDecoderStepSaveDuration;
             } else if(
-                (DURATION_DIFF(instance->decoder.te_last, instance->te * 2) <
-                 subghz_protocol_keeloq_te_delta(instance->te) * 2) &&
-                (DURATION_DIFF(duration, instance->te) <
-                 subghz_protocol_keeloq_te_delta(instance->te))) {
+                (DURATION_DIFF(instance->decoder.te_last, instance->te * 2) < te_delta * 2) &&
+                (DURATION_DIFF(duration, instance->te) < te_delta) &&
+                (DURATION_DIFF(instance->decoder.te_last + duration, instance->te * 3) <
+                 period_delta)) {
                 if(instance->decoder.decode_count_bit <
                    subghz_protocol_keeloq_const.min_count_bit_for_found) {
                     subghz_protocol_blocks_add_bit(&instance->decoder, 0);

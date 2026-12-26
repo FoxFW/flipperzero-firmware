@@ -3,6 +3,7 @@
 #include "../tools/t5577.h"
 #include "../tools/em4305.h"
 #include "../tools/hitagmicro.h"
+#include "../tools/hitags.h"
 
 typedef enum {
     LFRFIDFeatureASK = 1 << 0,
@@ -35,6 +36,8 @@ typedef enum {
     LFRFIDProtocolGProxII,
     LFRFIDProtocolNoralsy,
     LFRFIDProtocolIndala224,
+    LFRFIDProtocolPyramidExt,
+    LFRFIDProtocolAvid,
 
     LFRFIDProtocolMax,
 } LFRFIDProtocol;
@@ -45,6 +48,7 @@ typedef enum {
     LFRFIDWriteTypeT5577,
     LFRFIDWriteTypeEM4305,
     LFRFIDWriteTypeHitagMicro,
+    LFRFIDWriteTypeHitagS,
 
     LFRFIDWriteTypeMax,
 } LFRFIDWriteType;
@@ -55,5 +59,6 @@ typedef struct {
         LFRFIDT5577 t5577;
         LFRFIDEM4305 em4305;
         LFRFIDHitagMicro hitagmicro;
+        LFRFIDHitagS hitags;
     };
 } LFRFIDWriteRequest;

@@ -34,6 +34,9 @@ static uint32_t execution_back_cb(void* ctx);
 static void settings_speed_change_cb(VariableItem* item);
 static void settings_mode_change_cb(VariableItem* item);
 static void settings_delay_change_cb(VariableItem* item);
+static void settings_layout_change_cb(VariableItem* item);
+static void layouts_scan(BadUsbProApp* app);
+static void layouts_save(BadUsbProApp* app);
 static uint32_t settings_back_cb(void* ctx);
 
 /* Worker thread */
@@ -80,7 +83,7 @@ static void app_alloc(BadUsbProApp* app) {
     app->view_dispatcher = view_dispatcher_alloc();
     view_dispatcher_attach_to_gui(app->view_dispatcher, app->gui, ViewDispatcherTypeFullscreen);
 
-    /* ── File browser (Submenu listing .ds files) ────────── */
+    /* ── File browser (Submenu listing .ds / .txt files) ────────── */
     app->file_browser = submenu_alloc();
     submenu_set_header(app->file_browser, "BadUSB Pro Scripts");
     View* fb_view = submenu_get_view(app->file_browser);
@@ -125,6 +128,13 @@ static void app_alloc(BadUsbProApp* app) {
         variable_item_list_add(app->settings, "Default Delay", 6, settings_delay_change_cb, app);
     variable_item_set_current_value_index(delay_item, 2); /* 100ms default */
     variable_item_set_current_value_text(delay_item, "100ms");
+
+    /* Keyboard layout item */
+    layouts_scan(app);
+    VariableItem* layout_item = variable_item_list_add(
+        app->settings, "Layout", app->layout_count, settings_layout_change_cb, app);
+    variable_item_set_current_value_index(layout_item, app->layout_index);
+    variable_item_set_current_value_text(layout_item, app->layouts[app->layout_index]);
 }
 
 static void app_free(BadUsbProApp* app) {
@@ -162,10 +172,13 @@ static void app_free(BadUsbProApp* app) {
 
     view_dispatcher_free(app->view_dispatcher);
     furi_record_close(RECORD_GUI);
+
+    layouts_save(app);
+    free(app->layouts);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- *  Scan scripts directory for .ds files
+ *  Scan scripts directory for .ds / .txt files
  * ════════════════════════════════════════════════════════════════════════════ */
 
 static void scan_script_files(BadUsbProApp* app) {
@@ -186,9 +199,11 @@ static void scan_script_files(BadUsbProApp* app) {
 
         while(storage_dir_read(dir, NULL, name, sizeof(name)) &&
               app->file_count < BADUSB_PRO_MAX_FILES) {
-            /* Check .ds extension */
+            /* Check .ds / .txt extension */
             size_t len = strlen(name);
-            if(len >= 3 && strcmp(name + len - 3, ".ds") == 0) {
+            bool is_ds = (len >= 3 && strcmp(name + len - 3, ".ds") == 0);
+            bool is_txt = (len >= 4 && strcmp(name + len - 4, ".txt") == 0);
+            if(is_ds || is_txt) {
                 strncpy(app->file_list[app->file_count], name, 63);
                 app->file_list[app->file_count][63] = '\0';
 
@@ -259,8 +274,7 @@ static void file_browser_cb(void* ctx, uint32_t index) {
         sizeof(info_buf),
         "\e#%s\n"
         "Size: %lu bytes\n"
-        "Lines: %u\n\n"
-        "Press OK to run",
+        "Lines: %u",
         app->script_name,
         (unsigned long)app->script_size,
         app->script_line_count);
@@ -310,8 +324,18 @@ static void start_script_execution(BadUsbProApp* app) {
         return;
     }
 
+    /* The parser follows DUCKY_LANG lines, the engine starts from the layout in Settings */
+    badusb_layout_load(storage, &app->engine.layout, app->layouts[app->layout_index]);
+    BadUsbLayout parse_layout = app->engine.layout;
     bool ok = ducky_parser_parse_file(
-        storage, app->script_path, temp_tokens, (uint16_t)capacity, &count, err_msg, &err_line);
+        storage,
+        app->script_path,
+        temp_tokens,
+        (uint16_t)capacity,
+        &count,
+        err_msg,
+        &err_line,
+        &parse_layout);
 
     furi_record_close(RECORD_STORAGE);
 
@@ -686,6 +710,66 @@ static void settings_delay_change_cb(VariableItem* item) {
         app->settings_default_delay = delay_values[index];
         variable_item_set_current_value_text(item, delay_labels[index]);
     }
+}
+
+static void settings_layout_change_cb(VariableItem* item) {
+    BadUsbProApp* app = variable_item_get_context(item);
+    app->layout_index = variable_item_get_current_value_index(item);
+    app->layout_changed = true;
+    variable_item_set_current_value_text(item, app->layouts[app->layout_index]);
+}
+
+/** List the layout files, with the built-in US layout first, and pick the saved one */
+static void layouts_scan(BadUsbProApp* app) {
+    app->layouts = malloc(BADUSB_PRO_MAX_LAYOUTS * sizeof(*app->layouts));
+    strcpy(app->layouts[0], BADUSB_LAYOUT_DEFAULT);
+    app->layout_count = 1;
+
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
+    if(storage_dir_open(file, BADUSB_LAYOUT_DIR)) {
+        char name[64];
+        while(app->layout_count < BADUSB_PRO_MAX_LAYOUTS &&
+              storage_dir_read(file, NULL, name, sizeof(name))) {
+            size_t len = strlen(name);
+            if(len < 4 || strcmp(name + len - 3, ".kl") != 0) continue;
+            name[len - 3] = '\0';
+            if(len - 3 >= BADUSB_LAYOUT_NAME_LEN || !strcmp(name, BADUSB_LAYOUT_DEFAULT)) continue;
+            /* Keep the list sorted, the US layout stays first */
+            uint8_t at = app->layout_count++;
+            while(at > 1 && strcmp(app->layouts[at - 1], name) > 0) {
+                memcpy(app->layouts[at], app->layouts[at - 1], BADUSB_LAYOUT_NAME_LEN);
+                at--;
+            }
+            strcpy(app->layouts[at], name);
+        }
+    }
+    storage_dir_close(file);
+
+    if(storage_file_open(file, BADUSB_PRO_LAYOUT_FILE, FSAM_READ, FSOM_OPEN_EXISTING)) {
+        char saved[BADUSB_LAYOUT_NAME_LEN] = {0};
+        storage_file_read(file, saved, sizeof(saved) - 1);
+        for(uint8_t i = 0; i < app->layout_count; i++) {
+            if(strcmp(app->layouts[i], saved) == 0) app->layout_index = i;
+        }
+    }
+    storage_file_close(file);
+    storage_file_free(file);
+    furi_record_close(RECORD_STORAGE);
+}
+
+static void layouts_save(BadUsbProApp* app) {
+    if(!app->layout_changed) return;
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    storage_simply_mkdir(storage, BADUSB_PRO_SCRIPTS_PATH);
+    File* file = storage_file_alloc(storage);
+    const char* name = app->layouts[app->layout_index];
+    if(storage_file_open(file, BADUSB_PRO_LAYOUT_FILE, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+        storage_file_write(file, name, strlen(name));
+    }
+    storage_file_close(file);
+    storage_file_free(file);
+    furi_record_close(RECORD_STORAGE);
 }
 
 static uint32_t settings_back_cb(void* ctx) {

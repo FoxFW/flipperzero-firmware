@@ -49,6 +49,8 @@ static void show_target_details(TagTinkerApp* app, const TagTinkerTarget* target
 
 void tagtinker_scene_target_actions_on_enter(void* ctx) {
     TagTinkerApp* app = ctx;
+    tagtinker_wifi_stop(app);
+
     TagTinkerTarget* target = (app->selected_target >= 0) ? &app->targets[app->selected_target] : NULL;
     bool allow_graphics = tagtinker_target_supports_graphics(target);
 

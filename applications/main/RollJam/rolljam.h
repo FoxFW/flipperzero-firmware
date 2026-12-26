@@ -87,6 +87,7 @@ typedef enum {
     RollJamEventStartAttack = 100,
     RollJamEventSignalCaptured,
     RollJamEventPhase3Done,
+    RollJamEventPhase3Send,
     RollJamEventReplayNow,
     RollJamEventSaveSignal,
     RollJamEventBack,

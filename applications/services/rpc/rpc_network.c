@@ -10,7 +10,6 @@
 typedef struct {
     RpcSession* session;
     Network* network;
-    PB_Main* request;
 } RpcNetwork;
 
 static char* rpc_network_strdup_or_null(const char* value) {
@@ -42,7 +41,7 @@ static void rpc_network_send_request(
     void* context) {
     RpcNetwork* rpc_network = context;
 
-    PB_Main* request = rpc_network->request;
+    PB_Main* request = malloc(sizeof(PB_Main));
     memset(request, 0, sizeof(PB_Main));
     request->command_status = PB_CommandStatus_OK;
 
@@ -102,6 +101,7 @@ static void rpc_network_send_request(
     }
 
     rpc_send_and_release(rpc_network->session, request);
+    free(request);
 }
 
 static void rpc_network_on_connect_response(const PB_Main* request, void* context) {
@@ -191,7 +191,6 @@ void* rpc_network_alloc(RpcSession* session) {
     RpcNetwork* rpc_network = malloc(sizeof(RpcNetwork));
     rpc_network->session = session;
     rpc_network->network = furi_record_open(RECORD_NETWORK);
-    rpc_network->request = malloc(sizeof(PB_Main));
 
     RpcHandler rpc_handler = {
         .message_handler = NULL,
@@ -231,7 +230,6 @@ void rpc_network_free(void* context) {
 
     rpc_network->session = NULL;
     furi_kernel_lock();
-    free(rpc_network->request);
     free(rpc_network);
     furi_kernel_unlock();
 }

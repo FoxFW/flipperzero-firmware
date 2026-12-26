@@ -23,6 +23,11 @@ void heap_alloc_guard_lock(void) {
     furi_mutex_acquire(heap_alloc_guard_get_mutex(), FuriWaitForever);
 }
 
+bool heap_alloc_guard_try_lock(uint32_t timeout_ms) {
+    return furi_mutex_acquire(heap_alloc_guard_get_mutex(), furi_ms_to_ticks(timeout_ms)) ==
+           FuriStatusOk;
+}
+
 void heap_alloc_guard_unlock(void) {
     furi_mutex_release(heap_alloc_guard_mutex);
 }

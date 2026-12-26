@@ -3,7 +3,7 @@
 """Removes stale .git lock/temp-object files left behind by tooling that
 can't clean up after itself on this filesystem (index.lock, HEAD.lock,
 refs/**/*.lock, objects/**/tmp_obj_*, etc.) from THIS repo's own .git dir
-only - not the other FoxFW repos. This file ships as part of FoxFW2.0 and
+only - not the other FoxFW repos. This file ships as part of FoxFW and
 runs for anyone who builds it, so it must never assume sibling repos exist
 on disk (see the root-level clean_git_locks.bat for the personal,
 all-5-repos version of this - that one's gitignored, this one isn't).

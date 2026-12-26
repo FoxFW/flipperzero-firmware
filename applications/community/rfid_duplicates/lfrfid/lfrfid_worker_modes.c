@@ -2,6 +2,7 @@
 #include <furi_hal.h>
 #include "lfrfid_i.h"
 #include "lfrfid_worker_i.h"
+#include "lfrfid_read_votes.h"
 #include "tools/t5577.h"
 #include "tools/hitagmicro.h"
 #include <toolbox/pulse_protocols/pulse_glue.h>
@@ -135,7 +136,10 @@ static LFRFIDWorkerReadState lfrfid_worker_read_internal(
     *result_protocol = PROTOCOL_NO;
     ProtocolId last_protocol = PROTOCOL_NO;
     size_t last_size = protocol_dict_get_max_data_size(worker->protocols);
-    uint8_t* last_data = malloc(last_size);
+    LFRFIDReadVotes votes = {
+        .data = malloc(last_size * LFRFID_READ_VOTES_MAX),
+        .data_size = last_size,
+    };
     uint8_t* protocol_data = malloc(last_size);
     size_t last_read_count = 0;
 
@@ -234,27 +238,25 @@ static LFRFIDWorkerReadState lfrfid_worker_read_internal(
                     protocol_dict_get_data(
                         worker->protocols, protocol, protocol_data, protocol_data_size);
 
-                    if(protocol == last_protocol &&
-                       memcmp(last_data, protocol_data, protocol_data_size) == 0) {
-                        last_read_count = last_read_count + 1;
-
-                        size_t validation_count =
-                            protocol_dict_get_validate_count(worker->protocols, protocol);
-
-                        if(last_read_count >= validation_count) {
-                            state = LFRFIDWorkerReadOK;
-                            *result_protocol = protocol;
-                            break;
-                        }
-                    } else {
+                    if(protocol != last_protocol) {
                         if(last_protocol == PROTOCOL_NO && worker->read_cb) {
                             worker->read_cb(
                                 LFRFIDWorkerReadSenseCardStart, protocol, worker->cb_ctx);
                         }
 
                         last_protocol = protocol;
-                        memcpy(last_data, protocol_data, protocol_data_size);
-                        last_read_count = 0;
+                        lfrfid_read_votes_reset(&votes);
+                    }
+
+                    last_read_count =
+                        lfrfid_read_votes_add(&votes, protocol, protocol_data, protocol_data_size);
+
+                    if(last_read_count > 0 &&
+                       last_read_count >=
+                           protocol_dict_get_validate_count(worker->protocols, protocol)) {
+                        state = LFRFIDWorkerReadOK;
+                        *result_protocol = protocol;
+                        break;
                     }
 
                     if(furi_log_get_level() >= FuriLogLevelDebug) {
@@ -316,7 +318,7 @@ static LFRFIDWorkerReadState lfrfid_worker_read_internal(
     buffer_stream_free(ctx.stream);
 
     free(protocol_data);
-    free(last_data);
+    free(votes.data);
 
 #ifdef LFRFID_WORKER_READ_DEBUG_GPIO
     furi_hal_gpio_write(LFRFID_WORKER_READ_DEBUG_GPIO_VALUE, false);

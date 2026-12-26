@@ -11,7 +11,7 @@
 
 #define TAG "SubGhzProtocolHormannHsm"
 
-#define HORMANN_HSM_PATTERN 0xFF000000003
+#define HORMANN_HSM_PATTERN 0xFE000000003
 
 static const SubGhzBlockConst subghz_protocol_hormann_const = {
     .te_short = 500,

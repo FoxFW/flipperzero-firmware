@@ -299,6 +299,7 @@ int32_t hid_usb_app(void* p) {
     scene_manager_next_scene(app->scene_manager, HidSceneStart);
 
     view_dispatcher_run(app->view_dispatcher);
+    view_dispatcher_switch_to_view(app->view_dispatcher, VIEW_NONE);
 
     furi_hal_usb_set_config(usb_mode_prev, NULL);
 
@@ -343,6 +344,7 @@ int32_t hid_ble_app(void* p) {
     scene_manager_next_scene(app->scene_manager, HidSceneStart);
 
     view_dispatcher_run(app->view_dispatcher);
+    view_dispatcher_switch_to_view(app->view_dispatcher, VIEW_NONE);
 
     bt_set_status_changed_callback(app->bt, NULL, NULL);
 

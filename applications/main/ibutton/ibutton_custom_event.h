@@ -1,7 +1,6 @@
 #pragma once
 
 typedef enum {
-
     iButtonCustomEventReserved = 100,
 
     iButtonCustomEventBack,
@@ -14,6 +13,8 @@ typedef enum {
     iButtonCustomEventWorkerWriteSameKey,
     iButtonCustomEventWorkerWriteNoDetect,
     iButtonCustomEventWorkerWriteCannotWrite,
+    iButtonCustomEventWorkerWriteStartTarget,
+    iButtonCustomEventWorkerWriteNoEnabledTarget,
 
     iButtonCustomEventRpcLoadFile,
     iButtonCustomEventRpcExit,

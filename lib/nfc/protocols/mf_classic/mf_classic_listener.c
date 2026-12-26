@@ -12,6 +12,10 @@
 
 #define MF_CLASSIC_MAX_BUFF_SIZE (64)
 
+#define MF_CLASSIC_LISTENER_SHORT_FRAME_MAX_BITS (8)
+#define MF_CLASSIC_LISTENER_REQA                 (0x26)
+#define MF_CLASSIC_LISTENER_WUPA                 (0x52)
+
 typedef MfClassicListenerCommand (
     *MfClassicListenerCommandHandler)(MfClassicListener* instance, BitBuffer* buf);
 
@@ -39,6 +43,11 @@ static void mf_classic_listener_reset_state(MfClassicListener* instance) {
     instance->value_cmd = MfClassicValueCommandInvalid;
 }
 
+static bool mf_classic_listener_is_busy(const MfClassicListener* instance) {
+    return (instance->state != MfClassicListenerStateIdle) || instance->cmd_in_progress ||
+           (instance->comm_state == MfClassicListenerCommStateEncrypted);
+}
+
 static MfClassicListenerCommand
     mf_classic_listener_halt_handler(MfClassicListener* instance, BitBuffer* buff) {
     UNUSED(instance);
@@ -46,7 +55,7 @@ static MfClassicListenerCommand
     MfClassicListenerCommand command = MfClassicListenerCommandNack;
 
     if(bit_buffer_get_byte(buff, 1) == MF_CLASSIC_CMD_HALT_LSB) {
-        command = MfClassicListenerCommandSleep;
+        command = MfClassicListenerCommandHalt;
     }
 
     return command;
@@ -553,6 +562,39 @@ static void mf_classic_listener_send_short_frame(MfClassicListener* instance, ui
     iso14443_3a_listener_tx_with_custom_parity(instance->iso14443_3a_listener, tx_buffer);
 }
 
+static NfcCommand
+    mf_classic_listener_short_frame_handler(MfClassicListener* instance, const BitBuffer* buff) {
+    NfcCommand command = NfcCommandReset;
+
+    const bool is_7_bit = (bit_buffer_get_size(buff) == 7);
+    const uint8_t cmd = bit_buffer_get_byte(buff, 0) & 0x7F;
+    const bool is_req = is_7_bit &&
+                        ((cmd == MF_CLASSIC_LISTENER_REQA) || (cmd == MF_CLASSIC_LISTENER_WUPA));
+
+    if(is_7_bit && (cmd == MF_CLASSIC_CMD_HALT_MSB)) {
+        mf_classic_listener_reset_state(instance);
+        instance->state = MfClassicListenerStateProbe;
+    } else if(instance->state == MfClassicListenerStateProbe) {
+        if(is_req) {
+            const uint8_t* atqa = instance->data->iso14443_3a_data->atqa;
+            bit_buffer_copy_bytes(instance->tx_plain_buffer, atqa, 2);
+            if(iso14443_3a_listener_tx(instance->iso14443_3a_listener, instance->tx_plain_buffer) ==
+               Iso14443_3aErrorNone) {
+                mf_classic_listener_reset_state(instance);
+                command = NfcCommandSleep;
+            }
+        }
+    } else if(
+        is_7_bit && (cmd == MF_CLASSIC_LISTENER_REQA) && !mf_classic_listener_is_busy(instance)) {
+        instance->state = MfClassicListenerStateProbe;
+    } else {
+        mf_classic_listener_reset_state(instance);
+        command = NfcCommandSleep;
+    }
+
+    return command;
+}
+
 NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
     furi_assert(context);
     furi_assert(event.event_data);
@@ -569,12 +611,23 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
     } else if(
         (iso3_event->type == Iso14443_3aListenerEventTypeReceivedData) ||
         (iso3_event->type == Iso14443_3aListenerEventTypeReceivedStandardFrame)) {
+        if(bit_buffer_get_size(iso3_event->data->buffer) <=
+           MF_CLASSIC_LISTENER_SHORT_FRAME_MAX_BITS) {
+            return mf_classic_listener_short_frame_handler(instance, iso3_event->data->buffer);
+        }
+        if(instance->state == MfClassicListenerStateProbe) {
+            mf_classic_listener_reset_state(instance);
+            return NfcCommandSleep;
+        }
+
+        bool crc_valid = false;
         if(instance->comm_state == MfClassicListenerCommStateEncrypted) {
             if(instance->state == MfClassicListenerStateAuthComplete) {
                 crypto1_decrypt(
                     instance->crypto, iso3_event->data->buffer, instance->rx_plain_buffer);
                 rx_buffer_plain = instance->rx_plain_buffer;
-                if(iso14443_crc_check(Iso14443CrcTypeA, rx_buffer_plain)) {
+                crc_valid = iso14443_crc_check(Iso14443CrcTypeA, rx_buffer_plain);
+                if(crc_valid) {
                     iso14443_crc_trim(rx_buffer_plain);
                 }
             } else {
@@ -624,8 +677,12 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
         } else if(mfc_command == MfClassicListenerCommandSleep) {
             mf_classic_listener_reset_state(instance);
             command = NfcCommandSleep;
+        } else if(mfc_command == MfClassicListenerCommandHalt) {
+            mf_classic_listener_reset_state(instance);
+            command = crc_valid ? NfcCommandHalt : NfcCommandSleep;
         }
     } else if(iso3_event->type == Iso14443_3aListenerEventTypeHalted) {
+        command = mf_classic_listener_is_busy(instance) ? NfcCommandSleep : NfcCommandHalt;
         mf_classic_listener_reset_state(instance);
     }
 

@@ -460,9 +460,14 @@ static bool download_one(
             stream_ok = false;
             break;
         }
-        storage_file_write(file, stream_buf, got);
-        add_progress_bytes(app, (uint32_t)got);
-        bytes_this_file += (uint32_t)got;
+        const size_t written = storage_file_write(file, stream_buf, got);
+        add_progress_bytes(app, (uint32_t)written);
+        bytes_this_file += (uint32_t)written;
+        if(written != got) {
+            snprintf(error_msg, error_msg_size, "SD card full?");
+            stream_ok = false;
+            break;
+        }
     }
 
     esp_at_end_raw(app->esp_at);

@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef enum {
     MenuScriptActionRun,
@@ -27,7 +28,16 @@ void scripts_render_menu(App* app) {
 
         char name[FOX_SCRIPT_NAME_MAX] = {0};
         uint32_t bytes = 0;
-        if(sscanf(msg.line + 7, "%39[^ ] bytes:%lu", name, &bytes) >= 1) {
+        const char* body = msg.line + 7;
+        size_t ni = 0;
+        while(body[ni] && body[ni] != ' ' && ni < sizeof(name) - 1) {
+            name[ni] = body[ni];
+            ni++;
+        }
+        name[ni] = '\0';
+        const char* bp = strstr(body, "bytes:");
+        if(bp != NULL) bytes = strtoul(bp + 6, NULL, 10);
+        if(name[0] != '\0') {
             size_t len = strlen(name);
             if(len > 3 && strcmp(name + len - 3, ".js") == 0) name[len - 3] = '\0';
 

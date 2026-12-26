@@ -211,7 +211,7 @@ static void handle_mesh(CSIghtApp* app, const char* body) {
 
 static void dispatch_line(CSIghtApp* app, const char* line) {
 
-    if(strcmp(line, "Fox ESP32 Firmware") == 0) {
+    if(strncmp(line, "Fox ESP32 Firmware", strlen("Fox ESP32 Firmware")) == 0) {
         app->esp32_probe_ok = true;
         return;
     }
@@ -273,6 +273,10 @@ void csight_uart_init(CSIghtApp* app) {
                                      ? FuriHalSerialIdLpuart
                                      : FuriHalSerialIdUsart;
     app->esp_at = esp_at_alloc(serial_id, CSIGHT_UART_BAUD);
+    for(uint8_t attempt = 0; attempt < 50 && !app->esp_at; attempt++) {
+        furi_delay_ms(100);
+        app->esp_at = esp_at_alloc(serial_id, CSIGHT_UART_BAUD);
+    }
 
     app->uart_thread = furi_thread_alloc_ex("csight_rx", 8192, uart_rx_thread, app);
     furi_thread_start(app->uart_thread);
@@ -288,14 +292,6 @@ void csight_uart_deinit(CSIghtApp* app) {
 
     esp_at_free(app->esp_at);
     app->esp_at = NULL;
-}
-
-void csight_uart_send(CSIghtApp* app, const uint8_t* data, size_t len) {
-    char line[ESP_AT_LINE_MAX];
-    size_t n = len < sizeof(line) - 1 ? len : sizeof(line) - 1;
-    memcpy(line, data, n);
-    line[n] = '\0';
-    esp_at_send(app->esp_at, line);
 }
 
 void csight_send_probe(CSIghtApp* app) {

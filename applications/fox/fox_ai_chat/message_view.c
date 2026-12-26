@@ -63,10 +63,10 @@ static void message_draw_cb(Canvas* canvas, void* model) {
     }
 
     if(app->message_view_wifi_not_connected) {
-        canvas_draw_str_aligned(canvas, 64, 14, AlignCenter, AlignCenter, "WiFi not connected.");
-        canvas_draw_str_aligned(canvas, 64, 25, AlignCenter, AlignCenter, "Use Fox Commander");
-        canvas_draw_str_aligned(canvas, 64, 36, AlignCenter, AlignCenter, "to connect WiFi.");
-        message_draw_single_button(canvas, "Commander");
+        canvas_set_font(canvas, FontSecondary);
+        canvas_draw_str_aligned(canvas, 64, 16, AlignCenter, AlignCenter, "WiFi not connected");
+        canvas_draw_str_aligned(canvas, 64, 28, AlignCenter, AlignCenter, "Open FoxHUB to connect");
+        message_draw_single_button(canvas, "FoxHUB");
         return;
     }
 

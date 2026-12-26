@@ -65,7 +65,7 @@ is the real key, you can watch for it and see exactly which one it was.
 ## Notes for whoever builds this next
 
 This app was hand-written (not generator-script-produced, unlike
-SubBrute's most recent protocol expansion) directly against FoxFW2.0's
+SubBrute's most recent protocol expansion) directly against FoxFW's
 firmware headers, closely following SubBrute's own proven architecture
 (private vendored protocol registry, SceneManager/ViewDispatcher,
 FuriThread worker). It has **not been build-tested** in this environment

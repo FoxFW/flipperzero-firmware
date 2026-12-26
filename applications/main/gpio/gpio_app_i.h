@@ -40,6 +40,8 @@ struct GpioApp {
     UsbUartConfig* usb_uart_cfg;
 };
 
+void gpio_scene_usb_uart_disable(GpioApp* app);
+
 typedef enum {
     GpioAppViewVarItemList,
     GpioAppViewGpioTest,

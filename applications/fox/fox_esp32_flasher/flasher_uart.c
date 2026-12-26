@@ -105,8 +105,12 @@ void flasher_uart_open(FlasherApp* app) {
     app->uart_rx_thread = furi_thread_alloc_ex("FlasherUartRx", 1024, uart_rx_worker, app);
     furi_thread_start(app->uart_rx_thread);
 
-    app->serial_handle = furi_hal_serial_control_acquire(
-        flasher_uart_channel_for(app->pin_option_index));
+    app->serial_handle = NULL;
+    for(uint8_t attempt = 0; attempt < 50 && !app->serial_handle; attempt++) {
+        if(attempt > 0) furi_delay_ms(100);
+        app->serial_handle = furi_hal_serial_control_acquire(
+            flasher_uart_channel_for(app->pin_option_index));
+    }
     furi_check(app->serial_handle);
     furi_hal_serial_init(app->serial_handle, FLASHER_BAUDRATE);
     furi_hal_serial_async_rx_start(app->serial_handle, uart_irq_cb, app, false);
@@ -119,6 +123,8 @@ void flasher_uart_close(FlasherApp* app) {
     furi_hal_serial_deinit(app->serial_handle);
     furi_hal_serial_control_release(app->serial_handle);
     app->serial_handle = NULL;
+    furi_hal_gpio_init_simple(&gpio_ext_pc3, GpioModeAnalog);
+    furi_hal_gpio_init_simple(&gpio_ext_pb2, GpioModeAnalog);
 
     furi_thread_flags_set(furi_thread_get_id(app->uart_rx_thread), UartEvtStop);
     furi_thread_join(app->uart_rx_thread);

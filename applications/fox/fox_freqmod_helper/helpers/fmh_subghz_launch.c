@@ -7,7 +7,6 @@
 
 #define FMH_SETTINGS_PATH   "/ext/subghz/assets/last_subghz.settings"
 #define FMH_FOCUS_MENU_PATH "/ext/apps_data/subghz/.focus_menu"
-#define FMH_GARAGE_FAP_PATH "/ext/apps/Sub-GHz/subghz_garage.fap"
 #define FMH_SETTINGS_TYPE   "Flipper SubGhz Last Setting File"
 #define FMH_SETTINGS_VER    3
 
@@ -50,19 +49,13 @@ static void fmh_write_focus_menu(Storage* storage) {
     storage_file_free(file);
 }
 
-void fmh_launch_subghz(uint32_t frequency, uint8_t preset, char launch_mode) {
+void fmh_launch_subghz(uint32_t frequency, uint8_t preset) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
     fmh_write_settings(storage, frequency, (uint32_t)preset);
-    if(launch_mode != 'G') {
-        fmh_write_focus_menu(storage);
-    }
+    fmh_write_focus_menu(storage);
     furi_record_close(RECORD_STORAGE);
 
     Loader* loader = furi_record_open(RECORD_LOADER);
-    if(launch_mode == 'G') {
-        loader_enqueue_launch(loader, FMH_GARAGE_FAP_PATH, "read", LoaderDeferredLaunchFlagNone);
-    } else {
-        loader_enqueue_launch(loader, "subghz", NULL, LoaderDeferredLaunchFlagNone);
-    }
+    loader_enqueue_launch(loader, "subghz", NULL, LoaderDeferredLaunchFlagNone);
     furi_record_close(RECORD_LOADER);
 }

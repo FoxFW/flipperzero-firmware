@@ -129,6 +129,13 @@ static NfcCommand
             instance->nfc_device, NfcProtocolMfUltralight, nfc_poller_get_data(instance->poller));
         const MfUltralightData* data =
             nfc_device_get_data(instance->nfc_device, NfcProtocolMfUltralight);
+        if(data->type == MfUltralightTypeUltralightAES) {
+            MfUltralightPollerAuthContext* auth = &mf_ultralight_event->data->auth_context;
+            auth->skip_auth = instance->mf_ul_auth->type != MfUltralightAuthTypeManual;
+            auth->aes_key = instance->mf_ul_auth->aes_key;
+            auth->aes_key_type = MfUltralightAesKeyTypeData;
+            return NfcCommandContinue;
+        }
         if(instance->mf_ul_auth->type == MfUltralightAuthTypeXiaomi) {
             if(mf_ultralight_generate_xiaomi_pass(
                    instance->mf_ul_auth,
@@ -215,9 +222,10 @@ static void nfc_scene_read_and_saved_menu_on_enter_mf_ultralight(NfcApp* instanc
        (data->type != MfUltralightTypeNTAG213 && data->type != MfUltralightTypeNTAG215 &&
         data->type != MfUltralightTypeNTAG216 && data->type != MfUltralightTypeUL11 &&
         data->type != MfUltralightTypeUL21 && data->type != MfUltralightTypeOrigin &&
-        data->type != MfUltralightTypeMfulC)) {
+        data->type != MfUltralightTypeMfulC && data->type != MfUltralightTypeUltralightAES)) {
         submenu_remove_item(submenu, SubmenuIndexCommonWrite);
-    } else if(data->type == MfUltralightTypeMfulC) {
+    } else if(
+        data->type == MfUltralightTypeMfulC || data->type == MfUltralightTypeUltralightAES) {
 
         submenu_remove_item(submenu, SubmenuIndexCommonWrite);
         submenu_add_item(
@@ -258,6 +266,11 @@ static void nfc_scene_read_success_on_enter_mf_ultralight(NfcApp* instance) {
 
     FuriString* temp_str = furi_string_alloc();
 
+    if(instance->mf_ul_auth->type == MfUltralightAuthTypeManual &&
+       data->type == MfUltralightTypeUltralightAES && data->pages_read != data->pages_total) {
+        furi_string_cat_printf(temp_str, "\e#Key Did Not Work\n");
+    }
+
     bool unlocked =
         scene_manager_has_previous_scene(instance->scene_manager, NfcSceneMfUltralightUnlockWarn);
     if(unlocked) {
@@ -296,7 +309,8 @@ static bool nfc_scene_read_and_saved_menu_on_event_mf_ultralight(
             const MfUltralightData* data =
                 nfc_device_get_data(instance->nfc_device, NfcProtocolMfUltralight);
 
-            uint32_t next_scene = (data->type == MfUltralightTypeMfulC) ?
+            uint32_t next_scene = (data->type == MfUltralightTypeMfulC ||
+                                   data->type == MfUltralightTypeUltralightAES) ?
                                       NfcSceneDesAuthKeyInput :
                                       NfcSceneMfUltralightUnlockMenu;
             scene_manager_next_scene(instance->scene_manager, next_scene);
@@ -320,6 +334,31 @@ static bool nfc_scene_read_and_saved_menu_on_event_mf_ultralight(
     return consumed;
 }
 
+static void nfc_scene_write_next_aes_key(
+    NfcApp* instance,
+    MfUltralightPollerKeyRequestData* request) {
+    const MfUltralightData* data =
+        nfc_device_get_data(instance->nfc_device, NfcProtocolMfUltralight);
+    const uint8_t* stored = data->page[MF_ULTRALIGHT_AES_DATA_KEY_PAGE].data;
+    uint8_t* state = &instance->mf_ultralight_c_write_context.aes_keys_tried;
+
+    MfUltralightAesKey key = {0};
+    bool has_stored_key = false;
+    for(size_t i = 0; i < sizeof(key.data); i++) {
+        if(stored[i]) has_stored_key = true;
+    }
+    if(*state == 0 && !has_stored_key) *state = 1;
+    if(*state == 0) {
+        for(size_t i = 0; i < sizeof(key.data); i++) {
+            key.data[i] = stored[sizeof(key.data) - 1 - i];
+        }
+    }
+
+    request->key_provided = *state < 2;
+    request->aes_key = key;
+    (*state)++;
+}
+
 static NfcCommand
     nfc_scene_write_poller_callback_mf_ultralight(NfcGenericEvent event, void* context) {
     furi_assert(event.protocol == NfcProtocolMfUltralight);
@@ -336,10 +375,17 @@ static NfcCommand
         }
         instance->mf_ultralight_c_dict_context.dict = NULL;
         instance->mf_ultralight_c_write_context.dict_state = NfcMfUltralightCWriteDictIdle;
+        instance->mf_ultralight_c_write_context.aes_keys_tried = 0;
         view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventCardDetected);
     } else if(mf_ultralight_event->type == MfUltralightPollerEventTypeAuthRequest) {
 
         mf_ultralight_event->data->auth_context.skip_auth = true;
+    } else if(
+        mf_ultralight_event->type == MfUltralightPollerEventTypeRequestKey &&
+        ((const MfUltralightData*)nfc_device_get_data(
+             instance->nfc_device, NfcProtocolMfUltralight))
+                ->type == MfUltralightTypeUltralightAES) {
+        nfc_scene_write_next_aes_key(instance, &mf_ultralight_event->data->key_request_data);
     } else if(mf_ultralight_event->type == MfUltralightPollerEventTypeRequestKey) {
 
         if(!instance->mf_ultralight_c_dict_context.dict &&

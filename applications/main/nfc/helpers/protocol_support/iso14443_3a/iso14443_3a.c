@@ -70,6 +70,8 @@ static NfcCommand
     NfcApp* instance = context;
     Iso14443_3aListenerEvent* iso14443_3a_event = event.event_data;
 
+    if(iso14443_3a_event->type == Iso14443_3aListenerEventTypeHalted) return NfcCommandHalt;
+
     if(iso14443_3a_event->type == Iso14443_3aListenerEventTypeReceivedStandardFrame) {
         if(furi_string_size(instance->text_box_store) < NFC_LOG_SIZE_MAX) {
             furi_string_cat_printf(instance->text_box_store, "R:");

@@ -56,7 +56,7 @@
 #define SUBGHZ_MAX_LEN_NAME      64
 #define SUBGHZ_EXT_PRESET_NAME   true
 #define SUBGHZ_RAW_THRESHOLD_MIN (-90.0f)
-#define SUBGHZ_RAW_THRESHOLD_DEFAULT (-65.0f)
+#define SUBGHZ_RAW_THRESHOLD_DEFAULT (-75.0f)
 #define SUBGHZ_MEASURE_LOADING   false
 #define SUBGHZ_FIAT_V1_KEYMETHOD_RETURN_SELECT 0xFFU
 
@@ -90,6 +90,7 @@ struct SubGhz {
     FuriString* raw_send_title;
     FuriString* decode_raw_source;
     bool loaded_file_has_raw;
+    bool fff_from_history;
     FuriString* file_path_tmp;
 
     bool        decoded_preview_active;
@@ -196,6 +197,8 @@ SubGhzLoadTypeFile subghz_get_load_type_file(SubGhz* subghz);
 void subghz_lock(SubGhz* subghz);
 void subghz_unlock(SubGhz* subghz);
 bool subghz_is_locked(SubGhz* subghz);
+
+void subghz_decode_raw_worker_free(SubGhz* subghz);
 
 void subghz_rx_key_state_set(SubGhz* subghz, SubGhzRxKeyState state);
 SubGhzRxKeyState subghz_rx_key_state_get(SubGhz* subghz);

@@ -31,7 +31,11 @@ struct SubGhzProtocolDecoderRAW {
     size_t sample_write;
     bool last_level;
     bool pause;
+    uint32_t pause_tick;
+    uint32_t pending_silence_ms;
 };
+
+#define SUBGHZ_RAW_SILENCE_CHUNK_US 999000u
 
 struct SubGhzProtocolEncoderRAW {
     SubGhzProtocolEncoderBase base;
@@ -160,6 +164,8 @@ bool subghz_protocol_raw_save_to_file_init(
         instance->sample_write = 0;
         instance->last_level = false;
         instance->pause = false;
+        instance->pause_tick = 0;
+        instance->pending_silence_ms = 0;
         init = true;
     } while(0);
 
@@ -185,8 +191,37 @@ static bool subghz_protocol_raw_save_to_file_write(SubGhzProtocolDecoderRAW* ins
     return is_write;
 }
 
+static uint32_t subghz_protocol_raw_ticks_to_ms(uint32_t ticks) {
+    return (uint32_t)(((uint64_t)ticks * 1000u) / furi_kernel_get_tick_frequency());
+}
+
+static void subghz_protocol_raw_emit_silence(SubGhzProtocolDecoderRAW* instance, uint32_t ms) {
+    if(ms == 0 || instance->upload_raw == NULL) return;
+    uint64_t us = (uint64_t)ms * 1000u;
+    while(us > 0) {
+        uint32_t chunk = us > SUBGHZ_RAW_SILENCE_CHUNK_US ? SUBGHZ_RAW_SILENCE_CHUNK_US : (uint32_t)us;
+        if(instance->ind_write < SUBGHZ_DOWNLOAD_MAX_SIZE) {
+            instance->upload_raw[instance->ind_write++] = -(int32_t)chunk;
+        }
+        if(instance->ind_write >= SUBGHZ_DOWNLOAD_MAX_SIZE) {
+            subghz_protocol_raw_save_to_file_write(instance);
+        }
+        us -= chunk;
+    }
+    instance->last_level = false;
+}
+
 void subghz_protocol_raw_save_to_file_stop(SubGhzProtocolDecoderRAW* instance) {
     furi_check(instance);
+
+    if(instance->file_is_open == RAWFileIsOpenWrite) {
+        uint32_t ms = __atomic_exchange_n(&instance->pending_silence_ms, 0, __ATOMIC_SEQ_CST);
+        if(instance->pause) {
+            ms += subghz_protocol_raw_ticks_to_ms(furi_get_tick() - instance->pause_tick);
+            instance->pause_tick = furi_get_tick();
+        }
+        subghz_protocol_raw_emit_silence(instance, ms);
+    }
 
     if(instance->file_is_open == RAWFileIsOpenWrite && instance->ind_write)
         subghz_protocol_raw_save_to_file_write(instance);
@@ -205,6 +240,12 @@ void subghz_protocol_raw_save_to_file_pause(SubGhzProtocolDecoderRAW* instance, 
     furi_check(instance);
 
     if(instance->pause != pause) {
+        if(pause) {
+            instance->pause_tick = furi_get_tick();
+        } else {
+            uint32_t ms = subghz_protocol_raw_ticks_to_ms(furi_get_tick() - instance->pause_tick);
+            __atomic_fetch_add(&instance->pending_silence_ms, ms, __ATOMIC_SEQ_CST);
+        }
         instance->pause = pause;
     }
 }
@@ -244,6 +285,11 @@ void subghz_protocol_decoder_raw_reset(void* context) {
 void subghz_protocol_decoder_raw_feed(void* context, bool level, uint32_t duration) {
     furi_check(context);
     SubGhzProtocolDecoderRAW* instance = context;
+
+    if(!instance->pause && instance->upload_raw != NULL && instance->pending_silence_ms) {
+        uint32_t ms = __atomic_exchange_n(&instance->pending_silence_ms, 0, __ATOMIC_SEQ_CST);
+        subghz_protocol_raw_emit_silence(instance, ms);
+    }
 
     if((!instance->pause && (instance->upload_raw != NULL)) && (duration < ((uint32_t)1000000))) {
         if(duration > subghz_protocol_raw_const.te_short) {

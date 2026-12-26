@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mf_ultralight_poller.h"
+#include "mf_ultralight_aes.h"
 #include <lib/nfc/protocols/iso14443_3a/iso14443_3a_poller_i.h>
 #include <lib/bit_lib/bit_lib.h>
 
@@ -59,6 +60,7 @@ typedef enum {
     MfUltralightPollerStateReadTearingFlags,
     MfUltralightPollerStateAuth,
     MfUltralightPollerStateAuthMfulC,
+    MfUltralightPollerStateAuthAes,
     MfUltralightPollerStateReadPages,
     MfUltralightPollerStateTryDefaultPass,
     MfUltralightPollerStateCheckMfulCAuthStatus,
@@ -91,6 +93,7 @@ struct MfUltralightPoller {
     bool write_skip_key;
     const MfUltralightData* write_data;
     MfUltralightError error;
+    MfUltralightAesSession aes_session;
     mbedtls_des3_context des_context;
 
     NfcGenericEvent general_event;
@@ -116,6 +119,15 @@ bool mf_ultralight_poller_ntag_i2c_addr_lin_to_tag(
     uint8_t* pages_left);
 
 MfUltralightError mf_ultralight_poller_authentication_test(MfUltralightPoller* instance);
+
+MfUltralightError mf_ultralight_poller_authenticate_aes(
+    MfUltralightPoller* instance,
+    const uint8_t* key,
+    MfUltralightAesKeyType key_type);
+
+MfUltralightError mf_ultralight_poller_read_aes_signature(
+    MfUltralightPoller* instance,
+    uint8_t* signature);
 
 #ifdef __cplusplus
 }

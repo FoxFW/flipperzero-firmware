@@ -677,6 +677,7 @@ bool saflok_load_file(SaflokApp* app, FuriString* path, bool show_dialog) {
         } else {
             FURI_LOG_E(TAG, "Cannot load key file");
         }
+        furi_string_free(load_path);
         return false;
     }
     
@@ -695,6 +696,7 @@ bool saflok_load_file(SaflokApp* app, FuriString* path, bool show_dialog) {
         } else {
             FURI_LOG_E(TAG, "Failed to unpack data");
         }
+        furi_string_free(load_path);
         return false;
     }
 

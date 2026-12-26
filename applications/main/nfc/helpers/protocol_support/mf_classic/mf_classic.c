@@ -16,6 +16,7 @@ enum {
     SubmenuIndexCrackNonces,
     SubmenuIndexUpdate,
     SubmenuIndexShowKeys,
+    SubmenuIndexSaveKeys,
 };
 
 static void nfc_scene_info_on_enter_mf_classic(NfcApp* instance) {
@@ -146,6 +147,15 @@ static void nfc_scene_read_menu_on_enter_mf_classic(NfcApp* instance) {
         SubmenuIndexShowKeys,
         nfc_protocol_support_common_submenu_callback,
         instance);
+
+    if(data->key_a_mask || data->key_b_mask) {
+        submenu_add_item(
+            submenu,
+            "Save Keys to Dictionary",
+            SubmenuIndexSaveKeys,
+            nfc_protocol_support_common_submenu_callback,
+            instance);
+    }
 }
 
 static void nfc_scene_read_success_on_enter_mf_classic(NfcApp* instance) {
@@ -200,6 +210,15 @@ static void nfc_scene_saved_menu_on_enter_mf_classic(NfcApp* instance) {
         SubmenuIndexShowKeys,
         nfc_protocol_support_common_submenu_callback,
         instance);
+
+    if(data->key_a_mask || data->key_b_mask) {
+        submenu_add_item(
+            submenu,
+            "Save Keys to Dictionary",
+            SubmenuIndexSaveKeys,
+            nfc_protocol_support_common_submenu_callback,
+            instance);
+    }
 }
 
 static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
@@ -234,6 +253,9 @@ static bool nfc_scene_read_menu_on_event_mf_classic(NfcApp* instance, SceneManag
         } else if(event.event == SubmenuIndexShowKeys) {
             scene_manager_next_scene(instance->scene_manager, NfcSceneMfClassicShowKeys);
             consumed = true;
+        } else if(event.event == SubmenuIndexSaveKeys) {
+            scene_manager_next_scene(instance->scene_manager, NfcSceneMfClassicKeysSave);
+            consumed = true;
         }
     }
 
@@ -258,6 +280,9 @@ static bool nfc_scene_saved_menu_on_event_mf_classic(NfcApp* instance, SceneMana
             consumed = true;
         } else if(event.event == SubmenuIndexShowKeys) {
             scene_manager_next_scene(instance->scene_manager, NfcSceneMfClassicShowKeys);
+            consumed = true;
+        } else if(event.event == SubmenuIndexSaveKeys) {
+            scene_manager_next_scene(instance->scene_manager, NfcSceneMfClassicKeysSave);
             consumed = true;
         }
     }

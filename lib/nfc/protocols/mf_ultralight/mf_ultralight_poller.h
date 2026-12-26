@@ -37,11 +37,14 @@ typedef struct {
     MfUltralightAuthPack pack;
     bool auth_success;
     bool skip_auth;
+    MfUltralightAesKey aes_key;
+    MfUltralightAesKeyType aes_key_type;
 } MfUltralightPollerAuthContext;
 
 typedef struct {
     MfUltralightC3DesAuthKey key;
     bool key_provided;
+    MfUltralightAesKey aes_key;
 } MfUltralightPollerKeyRequestData;
 
 typedef union {

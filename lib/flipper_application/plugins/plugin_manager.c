@@ -99,6 +99,12 @@ PluginManagerError plugin_manager_load_single(PluginManager* manager, const char
             break;
         }
 
+        if(!app_descriptor->entry_point) {
+            FURI_LOG_E(TAG, "Missing entry point %s", path);
+            error = PluginManagerErrorLoaderError;
+            break;
+        }
+
         FlipperApplicationList_push_back(manager->libs, lib);
     } while(false);
 

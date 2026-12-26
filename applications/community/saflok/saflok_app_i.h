@@ -59,7 +59,6 @@ void variable_item_list_set_header(VariableItemList* variable_item_list, const c
 #include <nfc/nfc_listener.h>
 
 #include <nfc/nfc_device.h>
-#include <nfc/helpers/nfc_data_generator.h>
 #include <toolbox/keys_dict.h>
 
 #include <gui/modules/validators.h>

@@ -1,8 +1,8 @@
 #include "app.h"
+#include <furi_hal_gpio.h>
+#include <furi_hal_resources.h>
 #include <core/kernel.h>
 #include "fox_file_downloader_icons.h"
-#include "wifi_menu.h"
-#include "saved_wifi.h"
 #include "settings_view.h"
 #include "connect_settings.h"
 #include "message_view.h"
@@ -102,20 +102,26 @@ bool app_expect_line(App* app, const char* expected, uint32_t timeout_ms) {
     return false;
 }
 
+static bool app_expect_line_prefix(App* app, const char* prefix, uint32_t timeout_ms) {
+    EspAtMsg msg;
+    uint32_t deadline = furi_get_tick() + timeout_ms;
+    size_t prefix_len = strlen(prefix);
+
+    while(furi_get_tick() < deadline) {
+        uint32_t remaining = deadline - furi_get_tick();
+        if(!esp_at_receive(app->esp_at, &msg, remaining)) break;
+
+        app_log(app, "%s", msg.line);
+        if(strncmp(msg.line, prefix, prefix_len) == 0) return true;
+    }
+    return false;
+}
+
 void app_switch_to_menu(App* app, MenuContext ctx) {
     app->menu_context = ctx;
     switch(ctx) {
     case MenuContextMain:
         main_render_menu(app);
-        break;
-    case MenuContextWifi:
-    case MenuContextWifiConnection:
-    case MenuContextWifiRecon:
-    case MenuContextWifiAttacks:
-        wifi_render_menu(app, ctx);
-        break;
-    case MenuContextWifiSavedAction:
-        wifi_saved_action_render_menu(app);
         break;
     case MenuContextCatalog:
         catalog_render_menu(app);
@@ -164,20 +170,11 @@ void app_show_text_input_prefill(
 static void text_input_result_callback(void* context) {
     App* app = context;
     switch(app->text_input_purpose) {
-    case TextInputPurposePassword:
-        wifi_password_submitted(app);
-        break;
-    case TextInputPurposeBeaconSsids:
-        wifi_beacon_custom_submitted(app);
-        break;
     case TextInputPurposeHttpDownloadUrl:
         http_download_url_submitted(app);
         break;
     case TextInputPurposeTerminalCommand:
         terminal_command_submitted(app);
-        break;
-    case TextInputPurposeSavedWifiEditPassword:
-        wifi_saved_edit_password_submitted(app);
         break;
     case TextInputPurposeGithubRepo:
         github_repo_submitted(app);
@@ -192,15 +189,6 @@ void app_menu_item_callback(void* context, uint32_t index) {
     switch(app->menu_context) {
     case MenuContextMain:
         main_menu_select(app, index);
-        break;
-    case MenuContextWifi:
-    case MenuContextWifiConnection:
-    case MenuContextWifiRecon:
-    case MenuContextWifiAttacks:
-        wifi_menu_select(app, app->menu_context, index);
-        break;
-    case MenuContextWifiSavedAction:
-        wifi_saved_action_select(app, index);
         break;
     case MenuContextCatalog:
         catalog_menu_select(app, index);
@@ -359,9 +347,6 @@ static bool terminal_input_cb(InputEvent* event, void* context) {
 static void main_render_menu(App* app) {
     submenu_reset(app->submenu);
     submenu_set_header(app->submenu, "Fox File Downloader");
-    if(!fox_wifi_status_read()) {
-        submenu_add_item(app->submenu, "WiFi", MenuMainWifi, app_menu_item_callback, app);
-    }
     submenu_add_item(
         app->submenu, "File Download (URL)", MenuMainFileDownloader, app_menu_item_callback, app);
     submenu_add_item(app->submenu, "App Catalog", MenuMainCatalog, app_menu_item_callback, app);
@@ -383,20 +368,6 @@ static void main_render_menu(App* app) {
 static void main_menu_select(App* app, uint32_t index) {
     app->main_menu_selected = index;
     switch((MenuMainIndex)index) {
-    case MenuMainWifi: {
-        esp_at_send(app->esp_at, "WIFIFOXPORTAL:STATUS");
-        EspAtMsg portal_msg;
-        bool portal_running = false;
-        if(esp_at_receive(app->esp_at, &portal_msg, 1500)) {
-            portal_running = strncmp(portal_msg.line, "FOXPORTAL:RUNNING:", 18) == 0;
-        }
-        if(portal_running) {
-            message_view_show_portal_running(app);
-            break;
-        }
-        app_switch_to_menu(app, MenuContextWifi);
-        break;
-    }
     case MenuMainCatalog:
         catalog_open(app);
         break;
@@ -445,16 +416,8 @@ static void terminal_command_submitted(App* app) {
 }
 
 static MenuContext menu_parent_context(MenuContext ctx) {
-    switch(ctx) {
-    case MenuContextWifiConnection:
-    case MenuContextWifiRecon:
-    case MenuContextWifiAttacks:
-        return MenuContextWifi;
-    case MenuContextWifiSavedAction:
-        return MenuContextWifiConnection;
-    default:
-        return MenuContextMain;
-    }
+    UNUSED(ctx);
+    return MenuContextMain;
 }
 
 static ProbeResult app_probe_uart(App* app, size_t pin_index, size_t baud_index) {
@@ -462,7 +425,7 @@ static ProbeResult app_probe_uart(App* app, size_t pin_index, size_t baud_index)
     if(app->esp_at == NULL) return ProbeResultSerialBusy;
 
     esp_at_send(app->esp_at, "info");
-    bool ok = app_expect_line(app, "Fox ESP32 Firmware", 1500);
+    bool ok = app_expect_line_prefix(app, "Fox ESP32 Firmware", 1500);
 
     if(!ok) {
         esp_at_free(app->esp_at);
@@ -480,13 +443,16 @@ static ProbeResult app_probe_uart(App* app, size_t pin_index, size_t baud_index)
 }
 
 static void app_goto_post_detect_menu(App* app) {
-    app_expert_mode_refresh(app);
-    if(app->launch_wifi_connection) {
-        app->launch_wifi_connection = false;
-        app_switch_to_menu(app, MenuContextWifiConnection);
-    } else {
-        app_switch_to_menu(app, MenuContextMain);
+    esp_at_send(app->esp_at, "[WIFI/STATUS]");
+    EspAtMsg wmsg;
+    bool wifi_off = esp_at_receive(app->esp_at, &wmsg, 5000) &&
+                    strcmp(wmsg.line, "[WIFI/STATUS/SUCCESS]false") == 0;
+    if(wifi_off) {
+        message_view_show_wifi_not_connected(app);
+        return;
     }
+    app_expert_mode_refresh(app);
+    app_switch_to_menu(app, MenuContextMain);
 }
 
 static void action_check_esp32(App* app) {
@@ -518,7 +484,19 @@ static void action_check_esp32(App* app) {
     }
 }
 
+static void fox_esp32_hard_reset(void) {
+    furi_hal_gpio_init(&gpio_ext_pb2, GpioModeInput, GpioPullUp, GpioSpeedLow);
+    furi_hal_gpio_init(&gpio_ext_pc3, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
+    furi_hal_gpio_write(&gpio_ext_pc3, false);
+    furi_delay_ms(50);
+    furi_hal_gpio_write(&gpio_ext_pc3, true);
+    furi_delay_ms(600);
+    furi_hal_gpio_init_simple(&gpio_ext_pc3, GpioModeAnalog);
+    furi_hal_gpio_init_simple(&gpio_ext_pb2, GpioModeAnalog);
+}
+
 void app_retry_detection(App* app) {
+    fox_esp32_hard_reset();
     action_check_esp32(app);
 }
 
@@ -698,19 +676,11 @@ static bool navigation_callback(void* context) {
             view_dispatcher_stop(app->view_dispatcher);
             return true;
         }
-        if(app->menu_context == MenuContextWifiSavedAction && app->saved_wifi_count > 0) {
-            app->current_view = FoxDownloaderViewSavedWifiList;
-            view_dispatcher_switch_to_view(app->view_dispatcher, FoxDownloaderViewSavedWifiList);
-            return true;
-        }
         app_switch_to_menu(app, menu_parent_context(app->menu_context));
         return true;
     }
 
     if(app->current_view == FoxDownloaderViewTerminal ||
-       app->current_view == FoxDownloaderViewNetworkList ||
-       app->current_view == FoxDownloaderViewStationList ||
-       app->current_view == FoxDownloaderViewSavedWifiList ||
        app->current_view == FoxDownloaderViewTextInput) {
         app_switch_to_menu(app, app->menu_return_context);
         return true;
@@ -742,14 +712,12 @@ static bool navigation_callback(void* context) {
     return true;
 }
 
-static App* app_alloc(bool wifi_connection_target) {
+static App* app_alloc(void) {
     App* app = malloc(sizeof(App));
     memset(app, 0, sizeof(App));
 
     app->log = furi_string_alloc();
-    app->pending_ssid = furi_string_alloc();
     app->baud_option_index = BAUD_OPTION_DEFAULT_INDEX;
-    app->launch_wifi_connection = wifi_connection_target;
 
     GpioRemapSettings gpio_remap;
     gpio_remap_settings_load(&gpio_remap);
@@ -782,9 +750,6 @@ static App* app_alloc(bool wifi_connection_target) {
     view_allocate_model(app->terminal_view, ViewModelTypeLocking, sizeof(uint8_t));
     s_terminal_view_app = app;
 
-    app->network_list_view = wifi_network_list_view_alloc(app);
-    app->station_list_view = wifi_station_list_view_alloc(app);
-    app->saved_wifi_list_view = wifi_saved_list_view_alloc(app);
     app->connect_settings_view = connect_settings_view_alloc(app);
 
     app->download_progress_mutex = furi_mutex_alloc(FuriMutexTypeNormal);
@@ -806,12 +771,6 @@ static App* app_alloc(bool wifi_connection_target) {
         app->view_dispatcher, FoxDownloaderViewMessage, app->message_view);
     view_dispatcher_add_view(
         app->view_dispatcher, FoxDownloaderViewTerminal, app->terminal_view);
-    view_dispatcher_add_view(
-        app->view_dispatcher, FoxDownloaderViewNetworkList, app->network_list_view);
-    view_dispatcher_add_view(
-        app->view_dispatcher, FoxDownloaderViewStationList, app->station_list_view);
-    view_dispatcher_add_view(
-        app->view_dispatcher, FoxDownloaderViewSavedWifiList, app->saved_wifi_list_view);
     view_dispatcher_add_view(
         app->view_dispatcher, FoxDownloaderViewTextInput, text_input_get_view(app->text_input));
     view_dispatcher_add_view(
@@ -861,9 +820,6 @@ static void app_free(App* app) {
     view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewMenu);
     view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewMessage);
     view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewTerminal);
-    view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewNetworkList);
-    view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewStationList);
-    view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewSavedWifiList);
     view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewTextInput);
     view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewConnectSettings);
     view_dispatcher_remove_view(app->view_dispatcher, FoxDownloaderViewDownloadSettings);
@@ -878,9 +834,6 @@ static void app_free(App* app) {
     submenu_free(app->submenu);
     view_free(app->terminal_view);
     s_terminal_view_app = NULL;
-    wifi_network_list_view_free(app->network_list_view);
-    wifi_station_list_view_free(app->station_list_view);
-    wifi_saved_list_view_free(app->saved_wifi_list_view);
     connect_settings_view_free(app->connect_settings_view);
     download_settings_view_free(app->download_settings_view);
     download_found_view_free(app->download_found_view);
@@ -901,15 +854,13 @@ static void app_free(App* app) {
 
     furi_kernel_lock();
     furi_string_free(app->log);
-    furi_string_free(app->pending_ssid);
     free(app);
     furi_kernel_unlock();
 }
 
 int32_t fox_file_downloader_main(void* p) {
-    const char* arg = (const char*)p;
-    bool wifi_connection_target = (arg != NULL && strcmp(arg, "WIFICONN") == 0);
-    App* app = app_alloc(wifi_connection_target);
+    UNUSED(p);
+    App* app = app_alloc();
     view_dispatcher_run(app->view_dispatcher);
     app_free(app);
     return 0;

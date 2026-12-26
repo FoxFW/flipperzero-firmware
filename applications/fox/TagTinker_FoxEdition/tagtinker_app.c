@@ -1,6 +1,6 @@
-
-
 #include "tagtinker_app.h"
+
+#include <loader/loader.h>
 
 #define TAGTINKER_WEB_JOB_PATH APP_DATA_PATH("web_job.txt")
 
@@ -687,13 +687,7 @@ static void app_free(TagTinkerApp* app) {
 
     tagtinker_free_frame_sequence(app);
 
-    if(app->wifi) {
-        extern void tagtinker_wifi_free(void* w);
-        tagtinker_wifi_free(app->wifi);
-        app->wifi = NULL;
-    }
-    free(app->wifi_plugins);
-    app->wifi_plugins = NULL;
+    tagtinker_wifi_stop(app);
 
     view_dispatcher_remove_view(app->view_dispatcher, TagTinkerViewSubmenu);
     submenu_free(app->submenu);
@@ -724,6 +718,9 @@ static void app_free(TagTinkerApp* app) {
 
     view_dispatcher_remove_view(app->view_dispatcher, TagTinkerViewAbout);
     view_free(app->about_view);
+
+    view_dispatcher_remove_view(app->view_dispatcher, TagTinkerViewWifiMessage);
+    view_free(app->wifi_msg_view);
 
     view_dispatcher_free(app->view_dispatcher);
     scene_manager_free(app->scene_manager);
@@ -878,6 +875,9 @@ static TagTinkerApp* app_alloc(void) {
     app->about_view = view_alloc();
     view_dispatcher_add_view(app->view_dispatcher, TagTinkerViewAbout, app->about_view);
 
+    app->wifi_msg_view = view_alloc();
+    view_dispatcher_add_view(app->view_dispatcher, TagTinkerViewWifiMessage, app->wifi_msg_view);
+
     app->tx_thread = furi_thread_alloc();
     furi_thread_set_name(app->tx_thread, "TagTinkerTx");
     furi_thread_set_stack_size(app->tx_thread, 4096);
@@ -908,6 +908,19 @@ int32_t tagtinker_app_main(void* p) {
 
     view_dispatcher_run(app->view_dispatcher);
 
+    bool launch_foxhub = app->launch_foxhub;
+
     app_free(app);
+
+    if(launch_foxhub) {
+        Loader* loader = furi_record_open(RECORD_LOADER);
+        loader_enqueue_launch(
+            loader,
+            EXT_PATH("apps/Fox/ESP32/foxhub.fap"),
+            NULL,
+            LoaderDeferredLaunchFlagNone);
+        furi_record_close(RECORD_LOADER);
+    }
+
     return 0;
 }

@@ -1,10 +1,16 @@
 name: Publish SDK Index
 
-# Builds a versioned FoxFW2.0 SDK bundle (the same "flipper-z-f7-sdk-*.zip"
+# Builds a versioned FoxFW SDK bundle (the same "flipper-z-f7-sdk-*.zip"
 # format the official firmware publishes), attaches it to a GitHub Release,
 # and publishes directory.json into the separate `fox-web` repo — a
 # ufbt-compatible SDK index served by GitHub Pages at
 # https://foxfw.github.io/fox-web/directory.json.
+#
+# It ALSO publishes bundled_appids.txt alongside directory.json — the list of
+# FoxFW's FlipperAppType.EXTERNAL appids, AUTO-GENERATED from the live tree by
+# scripts/publish_sdk_index.py on every run. The FAP Compiler fetches it to warn
+# when a user tries to compile an app FoxFW already ships. Because it regenerates
+# here each release, it never drifts and is NOT hand-maintained.
 #
 # Once this is live, the FAP Compiler's compile.yml can swap from a full
 # `fbt` checkout+build to `flipperdevices/flipperzero-ufbt-action` pointed
@@ -13,7 +19,7 @@ name: Publish SDK Index
 # from source on every compile — much faster.
 #
 # Trigger this manually (Actions tab -> Publish SDK Index -> Run workflow)
-# whenever you cut a new FoxFW2.0 release, or automatically on version tags.
+# whenever you cut a new FoxFW release, or automatically on version tags.
 #
 # REQUIRES a repo secret named FOX_WEB_DEPLOY_TOKEN — a GitHub Personal
 # Access Token (classic, `repo` scope is enough) that has push access to the
@@ -45,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Checkout FoxFW2.0
+      - name: Checkout FoxFW
         uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -65,7 +71,7 @@ jobs:
           TAG="v${VERSION}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Building FoxFW2.0 $VERSION (tag $TAG)"
+          echo "Building FoxFW $VERSION (tag $TAG)"
 
       - name: Build firmware + updater + SDK bundle
         run: |
@@ -106,9 +112,12 @@ jobs:
           path: fox-web-checkout
           fetch-depth: 1
 
-      - name: Generate / merge directory.json
+      - name: Generate directory.json + bundled_appids.txt
         run: |
           set -e
+          # publish_sdk_index.py writes directory.json AND regenerates
+          # bundled_appids.txt (FoxFW's EXTERNAL appids) next to it, so the
+          # FAP Compiler's "already in FoxFW" list stays current automatically.
           python3 scripts/publish_sdk_index.py \
             --dist-dir "${{ steps.dist.outputs.dist_dir }}" \
             --version "${{ steps.ver.outputs.version }}" \
@@ -120,16 +129,16 @@ jobs:
             --index-path fox-web-checkout/directory.json \
             --keep 5
 
-      - name: Commit + push directory.json to fox-web
+      - name: Commit + push directory.json + bundled_appids.txt to fox-web
         working-directory: fox-web-checkout
         run: |
           set -e
           git config user.name "foxfw-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add directory.json
+          git add directory.json bundled_appids.txt
           if git diff --cached --quiet; then
-            echo "No changes to directory.json"
+            echo "No changes to publish"
           else
-            git commit -m "Publish SDK index for ${{ steps.ver.outputs.version }}"
+            git commit -m "Publish SDK index + bundled appids for ${{ steps.ver.outputs.version }}"
             git push
           fi

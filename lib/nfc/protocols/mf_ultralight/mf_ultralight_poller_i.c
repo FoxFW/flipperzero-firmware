@@ -1,6 +1,7 @@
 #include "mf_ultralight_poller_i.h"
 
 #include <furi.h>
+#include <furi_hal_random.h>
 
 #define TAG "MfUltralightPoller"
 
@@ -28,6 +29,46 @@ MfUltralightError mf_ultralight_process_error(Iso14443_3aError error) {
     }
 
     return ret;
+}
+
+static MfUltralightError mf_ultralight_poller_exchange(
+    MfUltralightPoller* instance,
+    const uint8_t* cmd,
+    size_t cmd_len,
+    void* response,
+    size_t response_len) {
+    furi_check(instance);
+
+    MfUltralightAesSession* session = &instance->aes_session;
+    uint8_t mac[MF_ULTRALIGHT_AES_CMAC_SIZE];
+    size_t mac_len = 0;
+
+    bit_buffer_copy_bytes(instance->tx_buffer, cmd, cmd_len);
+    if(session->active) {
+        mac_len = sizeof(mac);
+        mf_ultralight_aes_session_mac(session, session->counter, cmd, cmd_len, mac);
+        bit_buffer_append_bytes(instance->tx_buffer, mac, sizeof(mac));
+    }
+
+    const Iso14443_3aError error = iso14443_3a_poller_send_standard_frame(
+        instance->iso14443_3a_poller,
+        instance->tx_buffer,
+        instance->rx_buffer,
+        MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
+    if(error != Iso14443_3aErrorNone) return mf_ultralight_process_error(error);
+
+    const uint8_t* rx = bit_buffer_get_data(instance->rx_buffer);
+    if(bit_buffer_get_size_bytes(instance->rx_buffer) != response_len + mac_len) {
+        return MfUltralightErrorProtocol;
+    }
+    if(session->active) {
+        mf_ultralight_aes_session_mac(session, session->counter + 1, rx, response_len, mac);
+        if(memcmp(mac, rx + response_len, sizeof(mac)) != 0) return MfUltralightErrorProtocol;
+        session->counter += 2;
+    }
+    if(response_len) memcpy(response, rx, response_len);
+
+    return MfUltralightErrorNone;
 }
 
 MfUltralightError mf_ultralight_poller_auth_pwd(
@@ -189,6 +230,59 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
     return ret;
 }
 
+MfUltralightError mf_ultralight_poller_authenticate_aes(
+    MfUltralightPoller* instance,
+    const uint8_t* key,
+    MfUltralightAesKeyType key_type) {
+    furi_check(instance);
+    furi_check(key);
+
+    const bool secure = instance->aes_session.active;
+    instance->aes_session.active = false;
+
+    uint8_t rnd_a[MF_ULTRALIGHT_AES_BLOCK_SIZE];
+    uint8_t rnd_b[MF_ULTRALIGHT_AES_BLOCK_SIZE];
+    uint8_t block[MF_ULTRALIGHT_AES_BLOCK_SIZE];
+    uint8_t frame[MF_ULTRALIGHT_AES_AUTH_P2_CMD_LEN] = {MF_ULTRALIGHT_CMD_AUTH, key_type};
+
+    MfUltralightError error = mf_ultralight_poller_exchange(
+        instance, frame, 2, frame, MF_ULTRALIGHT_AES_AUTH_P1_RESP_LEN);
+    if(error != MfUltralightErrorNone) return error;
+    if(frame[0] != MF_ULTRALIGHT_AES_AUTH_MORE) return MfUltralightErrorAuth;
+
+    mf_ultralight_aes_cbc(key, false, sizeof(rnd_b), &frame[1], rnd_b);
+    furi_hal_random_fill_buf(rnd_a, sizeof(rnd_a));
+
+    uint8_t plain[2 * MF_ULTRALIGHT_AES_BLOCK_SIZE];
+    memcpy(plain, rnd_a, sizeof(rnd_a));
+    memcpy(&plain[MF_ULTRALIGHT_AES_BLOCK_SIZE], rnd_b, sizeof(rnd_b));
+    mf_ultralight_aes_rol(&plain[MF_ULTRALIGHT_AES_BLOCK_SIZE]);
+    frame[0] = MF_ULTRALIGHT_AES_AUTH_MORE;
+    mf_ultralight_aes_cbc(key, true, sizeof(plain), plain, &frame[1]);
+
+    error = mf_ultralight_poller_exchange(
+        instance, frame, sizeof(frame), frame, MF_ULTRALIGHT_AES_AUTH_P2_RESP_LEN);
+    if(error != MfUltralightErrorNone) return error;
+
+    mf_ultralight_aes_cbc(key, false, sizeof(block), &frame[1], block);
+    mf_ultralight_aes_rol(plain);
+    if(frame[0] != MF_ULTRALIGHT_AES_AUTH_DONE || memcmp(block, plain, sizeof(block)) != 0) {
+        return MfUltralightErrorAuth;
+    }
+
+    mf_ultralight_aes_session_start(&instance->aes_session, key, rnd_a, rnd_b);
+    instance->aes_session.active = secure;
+    return MfUltralightErrorNone;
+}
+
+MfUltralightError mf_ultralight_poller_read_aes_signature(
+    MfUltralightPoller* instance,
+    uint8_t* signature) {
+    const uint8_t cmd[2] = {MF_ULTRALIGHT_CMD_READ_SIG, 0x00};
+    return mf_ultralight_poller_exchange(
+        instance, cmd, sizeof(cmd), signature, MF_ULTRALIGHT_AES_SIGNATURE_SIZE);
+}
+
 MfUltralightError mf_ultralight_poller_read_page_from_sector(
     MfUltralightPoller* instance,
     uint8_t sector,
@@ -238,33 +332,10 @@ MfUltralightError mf_ultralight_poller_read_page(
     MfUltralightPoller* instance,
     uint8_t start_page,
     MfUltralightPageReadCommandData* data) {
-    furi_check(instance);
     furi_check(data);
 
-    MfUltralightError ret = MfUltralightErrorNone;
-    Iso14443_3aError error = Iso14443_3aErrorNone;
-
-    do {
-        uint8_t read_page_cmd[2] = {MF_ULTRALIGHT_CMD_READ_PAGE, start_page};
-        bit_buffer_copy_bytes(instance->tx_buffer, read_page_cmd, sizeof(read_page_cmd));
-        error = iso14443_3a_poller_send_standard_frame(
-            instance->iso14443_3a_poller,
-            instance->tx_buffer,
-            instance->rx_buffer,
-            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
-        if(error != Iso14443_3aErrorNone) {
-            ret = mf_ultralight_process_error(error);
-            break;
-        }
-        if(bit_buffer_get_size_bytes(instance->rx_buffer) !=
-           sizeof(MfUltralightPageReadCommandData)) {
-            ret = MfUltralightErrorProtocol;
-            break;
-        }
-        bit_buffer_write_bytes(instance->rx_buffer, data, sizeof(MfUltralightPageReadCommandData));
-    } while(false);
-
-    return ret;
+    const uint8_t cmd[2] = {MF_ULTRALIGHT_CMD_READ_PAGE, start_page};
+    return mf_ultralight_poller_exchange(instance, cmd, sizeof(cmd), data, sizeof(*data));
 }
 
 MfUltralightError mf_ultralight_poller_write_page(
@@ -277,9 +348,14 @@ MfUltralightError mf_ultralight_poller_write_page(
     MfUltralightError ret = MfUltralightErrorNone;
     Iso14443_3aError error = Iso14443_3aErrorNone;
 
+    uint8_t write_page_cmd[MF_ULTRALIGHT_PAGE_SIZE + 2] = {MF_ULTRALIGHT_CMD_WRITE_PAGE, page};
+    memcpy(&write_page_cmd[2], data->data, MF_ULTRALIGHT_PAGE_SIZE);
+    if(instance->aes_session.active) {
+        return mf_ultralight_poller_exchange(
+            instance, write_page_cmd, sizeof(write_page_cmd), NULL, 0);
+    }
+
     do {
-        uint8_t write_page_cmd[MF_ULTRALIGHT_PAGE_SIZE + 2] = {MF_ULTRALIGHT_CMD_WRITE_PAGE, page};
-        memcpy(&write_page_cmd[2], data->data, MF_ULTRALIGHT_PAGE_SIZE);
         bit_buffer_copy_bytes(instance->tx_buffer, write_page_cmd, sizeof(write_page_cmd));
         error = iso14443_3a_poller_send_standard_frame(
             instance->iso14443_3a_poller,
@@ -305,126 +381,37 @@ MfUltralightError mf_ultralight_poller_write_page(
 
 MfUltralightError
     mf_ultralight_poller_read_version(MfUltralightPoller* instance, MfUltralightVersion* data) {
-    furi_check(instance);
     furi_check(data);
 
-    MfUltralightError ret = MfUltralightErrorNone;
-    Iso14443_3aError error = Iso14443_3aErrorNone;
-
-    do {
-        const uint8_t get_version_cmd = MF_ULTRALIGHT_CMD_GET_VERSION;
-        bit_buffer_copy_bytes(instance->tx_buffer, &get_version_cmd, sizeof(get_version_cmd));
-        error = iso14443_3a_poller_send_standard_frame(
-            instance->iso14443_3a_poller,
-            instance->tx_buffer,
-            instance->rx_buffer,
-            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
-        if(error != Iso14443_3aErrorNone) {
-            ret = mf_ultralight_process_error(error);
-            break;
-        }
-        if(bit_buffer_get_size_bytes(instance->rx_buffer) != sizeof(MfUltralightVersion)) {
-            FURI_LOG_I(
-                TAG, "Read Version failed: %zu", bit_buffer_get_size_bytes(instance->rx_buffer));
-            ret = MfUltralightErrorProtocol;
-            break;
-        }
-        bit_buffer_write_bytes(instance->rx_buffer, data, sizeof(MfUltralightVersion));
-    } while(false);
-
-    return ret;
+    const uint8_t cmd = MF_ULTRALIGHT_CMD_GET_VERSION;
+    return mf_ultralight_poller_exchange(instance, &cmd, sizeof(cmd), data, sizeof(*data));
 }
 
 MfUltralightError
     mf_ultralight_poller_read_signature(MfUltralightPoller* instance, MfUltralightSignature* data) {
-    furi_check(instance);
     furi_check(data);
 
-    MfUltralightError ret = MfUltralightErrorNone;
-    Iso14443_3aError error = Iso14443_3aErrorNone;
-
-    do {
-        const uint8_t read_signature_cmd[2] = {MF_ULTRALIGHT_CMD_READ_SIG, 0x00};
-        bit_buffer_copy_bytes(instance->tx_buffer, read_signature_cmd, sizeof(read_signature_cmd));
-        error = iso14443_3a_poller_send_standard_frame(
-            instance->iso14443_3a_poller,
-            instance->tx_buffer,
-            instance->rx_buffer,
-            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
-        if(error != Iso14443_3aErrorNone) {
-            ret = mf_ultralight_process_error(error);
-            break;
-        }
-        if(bit_buffer_get_size_bytes(instance->rx_buffer) != sizeof(MfUltralightSignature)) {
-            ret = MfUltralightErrorProtocol;
-            break;
-        }
-        bit_buffer_write_bytes(instance->rx_buffer, data, sizeof(MfUltralightSignature));
-    } while(false);
-
-    return ret;
+    const uint8_t cmd[2] = {MF_ULTRALIGHT_CMD_READ_SIG, 0x00};
+    return mf_ultralight_poller_exchange(instance, cmd, sizeof(cmd), data, sizeof(*data));
 }
 
 MfUltralightError mf_ultralight_poller_read_counter(
     MfUltralightPoller* instance,
     uint8_t counter_num,
     MfUltralightCounter* data) {
-    furi_check(instance);
     furi_check(data);
 
-    MfUltralightError ret = MfUltralightErrorNone;
-    Iso14443_3aError error = Iso14443_3aErrorNone;
-
-    do {
-        uint8_t read_counter_cmd[2] = {MF_ULTRALIGHT_CMD_READ_CNT, counter_num};
-        bit_buffer_copy_bytes(instance->tx_buffer, read_counter_cmd, sizeof(read_counter_cmd));
-        error = iso14443_3a_poller_send_standard_frame(
-            instance->iso14443_3a_poller,
-            instance->tx_buffer,
-            instance->rx_buffer,
-            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
-        if(error != Iso14443_3aErrorNone) {
-            ret = mf_ultralight_process_error(error);
-            break;
-        }
-        if(bit_buffer_get_size_bytes(instance->rx_buffer) != MF_ULTRALIGHT_COUNTER_SIZE) {
-            ret = MfUltralightErrorProtocol;
-            break;
-        }
-        bit_buffer_write_bytes(instance->rx_buffer, data->data, MF_ULTRALIGHT_COUNTER_SIZE);
-    } while(false);
-
-    return ret;
+    const uint8_t cmd[2] = {MF_ULTRALIGHT_CMD_READ_CNT, counter_num};
+    return mf_ultralight_poller_exchange(
+        instance, cmd, sizeof(cmd), data->data, MF_ULTRALIGHT_COUNTER_SIZE);
 }
 
 MfUltralightError mf_ultralight_poller_read_tearing_flag(
     MfUltralightPoller* instance,
     uint8_t tearing_falg_num,
     MfUltralightTearingFlag* data) {
-    furi_check(instance);
     furi_check(data);
 
-    MfUltralightError ret = MfUltralightErrorNone;
-    Iso14443_3aError error = Iso14443_3aErrorNone;
-
-    do {
-        uint8_t check_tearing_cmd[2] = {MF_ULTRALIGHT_CMD_CHECK_TEARING, tearing_falg_num};
-        bit_buffer_copy_bytes(instance->tx_buffer, check_tearing_cmd, sizeof(check_tearing_cmd));
-        error = iso14443_3a_poller_send_standard_frame(
-            instance->iso14443_3a_poller,
-            instance->tx_buffer,
-            instance->rx_buffer,
-            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
-        if(error != Iso14443_3aErrorNone) {
-            ret = mf_ultralight_process_error(error);
-            break;
-        }
-        if(bit_buffer_get_size_bytes(instance->rx_buffer) != sizeof(MfUltralightTearingFlag)) {
-            ret = MfUltralightErrorProtocol;
-            break;
-        }
-        bit_buffer_write_bytes(instance->rx_buffer, data, sizeof(MfUltralightTearingFlag));
-    } while(false);
-
-    return ret;
+    const uint8_t cmd[2] = {MF_ULTRALIGHT_CMD_CHECK_TEARING, tearing_falg_num};
+    return mf_ultralight_poller_exchange(instance, cmd, sizeof(cmd), data, sizeof(*data));
 }

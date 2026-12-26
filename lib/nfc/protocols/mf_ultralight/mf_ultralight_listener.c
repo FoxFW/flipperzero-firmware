@@ -22,7 +22,11 @@ static bool mf_ultralight_listener_check_access(
     MfUltralightListenerAccessType access_type) {
     bool access_success = true;
 
-    if(mf_ultralight_support_feature(instance->features, MfUltralightFeatureSupportAuthenticate)) {
+    if(instance->data->type == MfUltralightTypeUltralightAES) {
+        access_success = mf_ultralight_aes_check_access(
+            instance->data, start_page, access_type, instance->auth_state);
+    } else if(mf_ultralight_support_feature(
+                  instance->features, MfUltralightFeatureSupportAuthenticate)) {
         access_success = mf_ultralight_c_check_access(
             instance->data, start_page, access_type, instance->auth_state);
     } else if(mf_ultralight_support_feature(
@@ -38,6 +42,38 @@ static void mf_ultralight_listener_send_short_resp(MfUltralightListener* instanc
     bit_buffer_set_size(instance->tx_buffer, 4);
     bit_buffer_set_byte(instance->tx_buffer, 0, data);
     iso14443_3a_listener_tx(instance->iso14443_3a_listener, instance->tx_buffer);
+}
+
+static void mf_ultralight_listener_send_response(MfUltralightListener* instance) {
+    MfUltralightAesSession* session = &instance->aes_session;
+    if(session->active) {
+        uint8_t mac[MF_ULTRALIGHT_AES_CMAC_SIZE];
+        mf_ultralight_aes_session_mac(
+            session,
+            session->counter++,
+            bit_buffer_get_data(instance->tx_buffer),
+            bit_buffer_get_size_bytes(instance->tx_buffer),
+            mac);
+        bit_buffer_append_bytes(instance->tx_buffer, mac, sizeof(mac));
+    }
+    iso14443_3a_listener_send_standard_frame(instance->iso14443_3a_listener, instance->tx_buffer);
+}
+
+static bool mf_ultralight_listener_check_command_mac(
+    MfUltralightListener* instance,
+    BitBuffer* buffer) {
+    MfUltralightAesSession* session = &instance->aes_session;
+    const size_t size = bit_buffer_get_size_bytes(buffer);
+    if(size <= MF_ULTRALIGHT_AES_CMAC_SIZE) return false;
+
+    const size_t cmd_size = size - MF_ULTRALIGHT_AES_CMAC_SIZE;
+    const uint8_t* data = bit_buffer_get_data(buffer);
+    uint8_t mac[MF_ULTRALIGHT_AES_CMAC_SIZE];
+    mf_ultralight_aes_session_mac(session, session->counter++, data, cmd_size, mac);
+    if(memcmp(mac, &data[cmd_size], sizeof(mac)) != 0) return false;
+
+    bit_buffer_set_size_bytes(buffer, cmd_size);
+    return true;
 }
 
 static void mf_ultralight_listener_perform_read(
@@ -57,6 +93,10 @@ static void mf_ultralight_listener_perform_read(
         if(do_i2c_page_check && !mf_ultralight_i2c_validate_pages(page, page, instance))
             memset(pages[i].data, 0, sizeof(MfUltralightPage));
         else if(mf_ultralight_is_page_pwd_or_pack(instance->data->type, page))
+            memset(pages[i].data, 0, sizeof(MfUltralightPage));
+        else if(
+            instance->data->type == MfUltralightTypeUltralightAES &&
+            page >= MF_ULTRALIGHT_AES_DATA_KEY_PAGE && page < MF_ULTRALIGHT_AES_KEY_PAGES_END)
             memset(pages[i].data, 0, sizeof(MfUltralightPage));
         else {
             if(do_i2c_page_check)
@@ -109,7 +149,7 @@ static MfUltralightCommand
 
         if(do_i2c_check) {
             if(!mf_ultralight_i2c_validate_pages(start_page, start_page, instance)) break;
-        } else if(pages_total < start_page) {
+        } else if(start_page >= pages_total) {
             break;
         }
 
@@ -122,8 +162,7 @@ static MfUltralightCommand
         mf_ultralight_listener_perform_read(pages, instance, start_page, 4, do_i2c_check);
 
         bit_buffer_copy_bytes(instance->tx_buffer, (uint8_t*)pages, sizeof(pages));
-        iso14443_3a_listener_send_standard_frame(
-            instance->iso14443_3a_listener, instance->tx_buffer);
+        mf_ultralight_listener_send_response(instance);
         command = MfUltralightCommandProcessed;
 
     } while(false);
@@ -169,6 +208,10 @@ static MfUltralightCommand
 
         MfUltralightPage pages[64] = {};
         uint8_t page_cnt = (end_page - start_page) + 1;
+        if(page_cnt > COUNT_OF(pages)) {
+            command = MfUltralightCommandNotProcessedNAK;
+            break;
+        }
         mf_ultralight_listener_perform_read(pages, instance, start_page, page_cnt, do_i2c_check);
 
         bit_buffer_copy_bytes(instance->tx_buffer, (uint8_t*)pages, page_cnt * 4);
@@ -193,7 +236,7 @@ static MfUltralightCommand
 
         if(do_i2c_check) {
             if(!mf_ultralight_i2c_validate_pages(start_page, start_page, instance)) break;
-        } else if(pages_total < start_page) {
+        } else if(start_page >= pages_total) {
             break;
         }
 
@@ -252,8 +295,7 @@ static MfUltralightCommand
     if(mf_ultralight_support_feature(instance->features, MfUltralightFeatureSupportReadVersion)) {
         bit_buffer_copy_bytes(
             instance->tx_buffer, (uint8_t*)&instance->data->version, sizeof(MfUltralightVersion));
-        iso14443_3a_listener_send_standard_frame(
-            instance->iso14443_3a_listener, instance->tx_buffer);
+        mf_ultralight_listener_send_response(instance);
         command = MfUltralightCommandProcessed;
     }
 
@@ -274,9 +316,23 @@ static MfUltralightCommand mf_ultralight_listener_read_signature_handler(
         iso14443_3a_listener_send_standard_frame(
             instance->iso14443_3a_listener, instance->tx_buffer);
         command = MfUltralightCommandProcessed;
+    } else if(instance->data->aes_signature_present) {
+        bit_buffer_copy_bytes(
+            instance->tx_buffer, instance->data->aes_signature, MF_ULTRALIGHT_AES_SIGNATURE_SIZE);
+        iso14443_3a_listener_send_standard_frame(
+            instance->iso14443_3a_listener, instance->tx_buffer);
+        command = MfUltralightCommandProcessed;
     }
 
     return command;
+}
+
+static bool mf_ultralight_listener_aes_counter_locked(
+    const MfUltralightListener* instance,
+    uint8_t enable_bit) {
+    return instance->data->type == MfUltralightTypeUltralightAES &&
+           instance->auth_state != MfUltralightListenerAuthStateSuccess &&
+           !(instance->data->page[MF_ULTRALIGHT_AES_ACCESS_PAGE].data[0] & enable_bit);
 }
 
 static MfUltralightCommand
@@ -305,14 +361,16 @@ static MfUltralightCommand
         }
 
         if(counter_num > 2) break;
+        if(counter_num == 2 &&
+           mf_ultralight_listener_aes_counter_locked(instance, MF_ULTRALIGHT_AES_ACCESS_CNT_RD_EN))
+            break;
         uint8_t cnt_value[3] = {
             (instance->data->counter[counter_num].counter >> 0) & 0xff,
             (instance->data->counter[counter_num].counter >> 8) & 0xff,
             (instance->data->counter[counter_num].counter >> 16) & 0xff,
         };
         bit_buffer_copy_bytes(instance->tx_buffer, cnt_value, sizeof(cnt_value));
-        iso14443_3a_listener_send_standard_frame(
-            instance->iso14443_3a_listener, instance->tx_buffer);
+        mf_ultralight_listener_send_response(instance);
         command = MfUltralightCommandProcessed;
     } while(false);
 
@@ -335,6 +393,10 @@ static MfUltralightCommand mf_ultralight_listener_increase_counter_handler(
 
         uint8_t counter_num = bit_buffer_get_byte(buffer, 1);
         if(counter_num > 2) break;
+        if(counter_num == 2 &&
+           mf_ultralight_listener_aes_counter_locked(
+               instance, MF_ULTRALIGHT_AES_ACCESS_CNT_INC_EN))
+            break;
 
         if(instance->data->counter[counter_num].counter == MF_ULTRALIGHT_MAX_CNTR_VAL) {
             command = MfUltralightCommandProcessed;
@@ -555,7 +617,6 @@ static MfUltralightCommand
     mf_ultralight_c_authenticate_handler_p2(MfUltralightListener* instance, BitBuffer* buffer) {
     MfUltralightCommand command = MfUltralightCommandNotProcessedNAK;
     FURI_LOG_T(TAG, "CMD_ULC_AUTH_2");
-    UNUSED(instance);
     do {
         if(bit_buffer_get_byte(buffer, 0) != 0xAF ||
            bit_buffer_get_size_bytes(buffer) != MF_ULTRALIGHT_C_ENCRYPTED_PACK_SIZE ||
@@ -576,9 +637,8 @@ static MfUltralightCommand
 
         mf_ultralight_3des_shift_data(rndA);
         mf_ultralight_3des_shift_data(instance->rndB);
-        if(memcmp(decoded_shifted_rndB, instance->rndB, sizeof(instance->rndB)) == 0) {
-            instance->auth_state = MfUltralightListenerAuthStateSuccess;
-        }
+        if(memcmp(decoded_shifted_rndB, instance->rndB, sizeof(instance->rndB)) != 0) break;
+        instance->auth_state = MfUltralightListenerAuthStateSuccess;
 
         mf_ultralight_3des_encrypt(
             &instance->des_context, ck, iv, rndA, MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE, rndA);
@@ -601,8 +661,8 @@ static MfUltralightCommand
     FURI_LOG_T(TAG, "CMD_ULC_AUTH_1");
     do {
         if(!mf_ultralight_support_feature(
-               instance->features, MfUltralightFeatureSupportAuthenticate) &&
-           bit_buffer_get_byte(buffer, 1) == 0x00)
+               instance->features, MfUltralightFeatureSupportAuthenticate) ||
+           bit_buffer_get_byte(buffer, 1) != 0x00)
             break;
 
         bit_buffer_reset(instance->tx_buffer);
@@ -625,6 +685,81 @@ static MfUltralightCommand
             instance, mf_ultralight_c_authenticate_handler_p2);
     } while(false);
     return command;
+}
+
+static void mf_ultralight_listener_send_aes_block(
+    MfUltralightListener* instance,
+    uint8_t status,
+    const uint8_t* block) {
+    uint8_t frame[1 + MF_ULTRALIGHT_AES_BLOCK_SIZE] = {status};
+    memcpy(&frame[1], block, MF_ULTRALIGHT_AES_BLOCK_SIZE);
+    bit_buffer_copy_bytes(instance->tx_buffer, frame, sizeof(frame));
+    iso14443_3a_listener_send_standard_frame(instance->iso14443_3a_listener, instance->tx_buffer);
+}
+
+static void mf_ultralight_listener_get_aes_key(const MfUltralightListener* instance, uint8_t* key) {
+    const uint16_t page = MF_ULTRALIGHT_AES_DATA_KEY_PAGE +
+                          (instance->aes_key_type == MfUltralightAesKeyTypeUid ? 4 : 0);
+    mf_ultralight_aes_swap_key(instance->data->page[page].data, key);
+}
+
+static MfUltralightCommand
+    mf_ultralight_aes_authenticate_handler_p2(MfUltralightListener* instance, BitBuffer* buffer) {
+    const uint8_t* frame = bit_buffer_get_data(buffer);
+    if(bit_buffer_get_size_bytes(buffer) != MF_ULTRALIGHT_AES_AUTH_P2_CMD_LEN ||
+       frame[0] != MF_ULTRALIGHT_AES_AUTH_MORE ||
+       instance->aes_key_type == MfUltralightAesKeyTypeOriginality) {
+        return MfUltralightCommandNotProcessedNAK;
+    }
+
+    uint8_t key[MF_ULTRALIGHT_AES_KEY_SIZE];
+    uint8_t rnd[2 * MF_ULTRALIGHT_AES_BLOCK_SIZE];
+    uint8_t expected[MF_ULTRALIGHT_AES_BLOCK_SIZE];
+    mf_ultralight_listener_get_aes_key(instance, key);
+    mf_ultralight_aes_cbc(key, false, sizeof(rnd), &frame[1], rnd);
+    memcpy(expected, instance->aes_rnd_b, sizeof(expected));
+    mf_ultralight_aes_rol(expected);
+    if(memcmp(&rnd[MF_ULTRALIGHT_AES_BLOCK_SIZE], expected, sizeof(expected)) != 0) {
+        return MfUltralightCommandNotProcessedNAK;
+    }
+
+    mf_ultralight_aes_session_start(&instance->aes_session, key, rnd, instance->aes_rnd_b);
+    mf_ultralight_aes_rol(rnd);
+    mf_ultralight_aes_cbc(key, true, MF_ULTRALIGHT_AES_BLOCK_SIZE, rnd, expected);
+    mf_ultralight_listener_send_aes_block(instance, MF_ULTRALIGHT_AES_AUTH_DONE, expected);
+
+    if(instance->aes_key_type == MfUltralightAesKeyTypeData) {
+        instance->auth_state = MfUltralightListenerAuthStateSuccess;
+    }
+    instance->aes_session.active = instance->data->page[MF_ULTRALIGHT_AES_CFG_PAGE].data[0] &
+                                   MF_ULTRALIGHT_AES_CFG_SEC_MSG_ACT;
+    return MfUltralightCommandProcessed;
+}
+
+static MfUltralightCommand
+    mf_ultralight_aes_authenticate_handler_p1(MfUltralightListener* instance, BitBuffer* buffer) {
+    instance->auth_state = MfUltralightListenerAuthStateIdle;
+    instance->aes_session.active = false;
+
+    const uint8_t key_type = bit_buffer_get_byte(buffer, 1);
+    if(key_type > MfUltralightAesKeyTypeOriginality) return MfUltralightCommandNotProcessedNAK;
+    instance->aes_key_type = key_type;
+
+    uint8_t key[MF_ULTRALIGHT_AES_KEY_SIZE];
+    uint8_t encrypted[MF_ULTRALIGHT_AES_BLOCK_SIZE];
+    mf_ultralight_listener_get_aes_key(instance, key);
+    furi_hal_random_fill_buf(instance->aes_rnd_b, sizeof(instance->aes_rnd_b));
+    mf_ultralight_aes_cbc(key, true, sizeof(encrypted), instance->aes_rnd_b, encrypted);
+    mf_ultralight_listener_send_aes_block(instance, MF_ULTRALIGHT_AES_AUTH_MORE, encrypted);
+    mf_ultralight_composite_command_set_next(instance, mf_ultralight_aes_authenticate_handler_p2);
+    return MfUltralightCommandProcessed;
+}
+
+static MfUltralightCommand
+    mf_ultralight_authenticate_handler_p1(MfUltralightListener* instance, BitBuffer* buffer) {
+    return (instance->data->type == MfUltralightTypeUltralightAES) ?
+               mf_ultralight_aes_authenticate_handler_p1(instance, buffer) :
+               mf_ultralight_c_authenticate_handler_p1(instance, buffer);
 }
 
 static const MfUltralightListenerCmdHandler mf_ultralight_command[] = {
@@ -696,7 +831,7 @@ static const MfUltralightListenerCmdHandler mf_ultralight_command[] = {
     {
         .cmd = MF_ULTRALIGHT_CMD_AUTH,
         .cmd_len_bits = 2 * 8,
-        .callback = mf_ultralight_c_authenticate_handler_p1,
+        .callback = mf_ultralight_authenticate_handler_p1,
     }};
 
 static void mf_ultralight_listener_prepare_emulation(MfUltralightListener* instance) {
@@ -708,25 +843,37 @@ static void mf_ultralight_listener_prepare_emulation(MfUltralightListener* insta
     mf_ultralight_dynamic_lock_bytes_prepare(instance);
 }
 
+static NfcCommand mf_ultralight_error_command(const MfUltralightListener* instance) {
+    return nfc_iso14443a_listener_is_woken_from_halt(instance->iso14443_3a_listener->nfc) ?
+               NfcCommandHalt :
+               NfcCommandSleep;
+}
+
 static NfcCommand mf_ultralight_command_postprocess(
     MfUltralightCommand mfu_command,
     MfUltralightListener* instance) {
     NfcCommand command = NfcCommandContinue;
 
     if(mfu_command == MfUltralightCommandProcessedACK) {
-        mf_ultralight_listener_send_short_resp(instance, MF_ULTRALIGHT_CMD_ACK);
+        if(instance->aes_session.active) {
+            bit_buffer_reset(instance->tx_buffer);
+            mf_ultralight_listener_send_response(instance);
+        } else {
+            mf_ultralight_listener_send_short_resp(instance, MF_ULTRALIGHT_CMD_ACK);
+        }
         command = NfcCommandContinue;
     } else if(mfu_command == MfUltralightCommandProcessedSilent) {
         command = NfcCommandReset;
     } else if(mfu_command != MfUltralightCommandProcessed) {
         instance->auth_state = MfUltralightListenerAuthStateIdle;
-        command = NfcCommandSleep;
+        instance->aes_session.active = false;
 
         if(mfu_command == MfUltralightCommandNotProcessedNAK) {
             mf_ultralight_listener_send_short_resp(instance, MF_ULTRALIGHT_CMD_NACK);
         } else if(mfu_command == MfUltralightCommandNotProcessedAuthNAK) {
             mf_ultralight_listener_send_short_resp(instance, MF_ULTRALIGHT_CMD_AUTH_NAK);
         }
+        command = mf_ultralight_error_command(instance);
     }
 
     return command;
@@ -739,7 +886,15 @@ static NfcCommand mf_ultralight_reset_listener_state(
     mf_ultralight_single_counter_try_to_unlock(instance, event_type);
     instance->sector = 0;
     instance->auth_state = MfUltralightListenerAuthStateIdle;
-    return NfcCommandSleep;
+    instance->aes_session.active = false;
+
+    NfcCommand command = NfcCommandSleep;
+    if(event_type == Iso14443_3aListenerEventTypeHalted) {
+        command = NfcCommandHalt;
+    } else if(event_type == Iso14443_3aListenerEventTypeReceivedData) {
+        command = mf_ultralight_error_command(instance);
+    }
+    return command;
 }
 
 MfUltralightListener* mf_ultralight_listener_alloc(
@@ -806,12 +961,16 @@ NfcCommand mf_ultralight_listener_run(NfcGenericEvent event, void* context) {
 
     if(iso14443_3a_event->type == Iso14443_3aListenerEventTypeReceivedStandardFrame) {
         MfUltralightCommand mfu_command = MfUltralightCommandNotFound;
-        size_t size = bit_buffer_get_size(rx_buffer);
         uint8_t cmd = bit_buffer_get_byte(rx_buffer, 0);
 
         if(mf_ultralight_composite_command_in_progress(instance)) {
             mfu_command = mf_ultralight_composite_command_run(instance, rx_buffer);
+        } else if(
+            instance->aes_session.active && cmd != MF_ULTRALIGHT_CMD_AUTH &&
+            !mf_ultralight_listener_check_command_mac(instance, rx_buffer)) {
+            mfu_command = MfUltralightCommandNotProcessedNAK;
         } else {
+            size_t size = bit_buffer_get_size(rx_buffer);
             for(size_t i = 0; i < COUNT_OF(mf_ultralight_command); i++) {
                 if(size != mf_ultralight_command[i].cmd_len_bits) continue;
                 if(cmd != mf_ultralight_command[i].cmd) continue;

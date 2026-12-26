@@ -19,10 +19,7 @@ static void decode_raw_failed_cleanup_and_return(SubGhz* subghz) {
     subghz->idx_menu_chosen = 0;
     subghz_txrx_set_rx_callback(subghz->txrx, NULL, subghz);
 
-    if(subghz_file_encoder_worker_is_running(subghz->decode_raw_file_worker_encoder)) {
-        subghz_file_encoder_worker_stop(subghz->decode_raw_file_worker_encoder);
-    }
-    subghz_file_encoder_worker_free(subghz->decode_raw_file_worker_encoder);
+    subghz_decode_raw_worker_free(subghz);
 
     subghz->state_notifications = SubGhzNotificationStateIDLE;
 
@@ -106,10 +103,7 @@ bool subghz_scene_decode_raw_failed_on_event(void* context, SceneManagerEvent ev
             subghz_protocol_filter_reset(subghz->protocol_filter);
             subghz_protocol_filter_save(subghz->protocol_filter);
 
-            if(subghz->decode_raw_file_worker_encoder &&
-               subghz_file_encoder_worker_is_running(subghz->decode_raw_file_worker_encoder)) {
-                subghz_file_encoder_worker_stop(subghz->decode_raw_file_worker_encoder);
-            }
+            subghz_decode_raw_worker_free(subghz);
 
             scene_manager_set_scene_state(
                 subghz->scene_manager, SubGhzSceneDecodeRAW, SubGhzDecodeRawStateStart);

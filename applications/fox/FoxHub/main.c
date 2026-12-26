@@ -1,4 +1,6 @@
 #include "app.h"
+#include <furi_hal_gpio.h>
+#include <furi_hal_resources.h>
 #include "foxhub_icons.h"
 #include "wifi_menu.h"
 #include "saved_wifi.h"
@@ -92,6 +94,21 @@ bool app_expect_line(App* app, const char* expected, uint32_t timeout_ms) {
 
         app_log(app, "%s", msg.line);
         if(strcmp(msg.line, expected) == 0) return true;
+    }
+    return false;
+}
+
+static bool app_expect_line_prefix(App* app, const char* prefix, uint32_t timeout_ms) {
+    EspAtMsg msg;
+    uint32_t deadline = furi_get_tick() + timeout_ms;
+    size_t prefix_len = strlen(prefix);
+
+    while(furi_get_tick() < deadline) {
+        uint32_t remaining = deadline - furi_get_tick();
+        if(!esp_at_receive(app->esp_at, &msg, remaining)) break;
+
+        app_log(app, "%s", msg.line);
+        if(strncmp(msg.line, prefix, prefix_len) == 0) return true;
     }
     return false;
 }
@@ -386,7 +403,7 @@ static bool terminal_input_cb(InputEvent* event, void* context) {
 
 static void main_render_menu(App* app) {
     submenu_reset(app->submenu);
-    submenu_set_header(app->submenu, "FoxHub");
+    submenu_set_header(app->submenu, "FoxHUB");
     submenu_add_item(app->submenu, "WiFi", MenuMainWifi, app_menu_item_callback, app);
     if(app->has_ble) {
         submenu_add_item(
@@ -491,7 +508,7 @@ static ProbeResult app_probe_uart(App* app, size_t pin_index, size_t baud_index)
     if(app->esp_at == NULL) return ProbeResultSerialBusy;
 
     esp_at_send(app->esp_at, "info");
-    bool ok = app_expect_line(app, "Fox ESP32 Firmware", 1500);
+    bool ok = app_expect_line_prefix(app, "Fox ESP32 Firmware", 1500);
 
     if(!ok) {
         esp_at_free(app->esp_at);
@@ -505,8 +522,14 @@ static ProbeResult app_probe_uart(App* app, size_t pin_index, size_t baud_index)
     app->has_ble = true;
     esp_at_send(app->esp_at, "CAPS");
     EspAtMsg caps_msg;
-    if(esp_at_receive(app->esp_at, &caps_msg, 500) && strcmp(caps_msg.line, "HASBLE:0") == 0) {
-        app->has_ble = false;
+    uint32_t caps_deadline = furi_get_tick() + 500;
+    while(furi_get_tick() < caps_deadline) {
+        uint32_t caps_remaining = caps_deadline - furi_get_tick();
+        if(!esp_at_receive(app->esp_at, &caps_msg, caps_remaining)) break;
+        if(strncmp(caps_msg.line, "HASBLE:", 7) == 0) {
+            app->has_ble = (caps_msg.line[7] != '0');
+            break;
+        }
     }
 
     return ProbeResultOk;
@@ -551,7 +574,19 @@ static void action_check_esp32(App* app) {
     }
 }
 
+static void fox_esp32_hard_reset(void) {
+    furi_hal_gpio_init(&gpio_ext_pb2, GpioModeInput, GpioPullUp, GpioSpeedLow);
+    furi_hal_gpio_init(&gpio_ext_pc3, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
+    furi_hal_gpio_write(&gpio_ext_pc3, false);
+    furi_delay_ms(50);
+    furi_hal_gpio_write(&gpio_ext_pc3, true);
+    furi_delay_ms(600);
+    furi_hal_gpio_init_simple(&gpio_ext_pc3, GpioModeAnalog);
+    furi_hal_gpio_init_simple(&gpio_ext_pb2, GpioModeAnalog);
+}
+
 void app_retry_detection(App* app) {
+    fox_esp32_hard_reset();
     action_check_esp32(app);
 }
 

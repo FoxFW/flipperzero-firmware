@@ -1,10 +1,8 @@
 <div align="center">
-  <h1> FoxFW v2.0</h1>
+  <h1> FoxFW v2.1</h1>
   <p><em>A custom Flipper Zero firmware built for automotive research and advanced ESP32 manipulation.</em></p>
   <p>
     <a href="https://foxfw.github.io/fox-web/">Full User Guide</a>
-    &nbsp;·&nbsp;
-    <a href="https://foxfw.github.io/fox-web/screenshots/screenshots.html">SCREENSHOTS!</a>
     &nbsp;·&nbsp;
     <a href="https://foxfw.github.io/fox-web/fap-compiler.html">FAP Compiler</a>
     &nbsp;·&nbsp;
@@ -311,7 +309,7 @@ this repository as `FoxFW_Help.html`, and the ESP32-specific guide as
 
 Want to run a third-party Flipper app that isn't bundled with FoxFW? Paste
 its GitHub URL into the **[FAP Compiler](https://foxfw.github.io/fox-web/fap-compiler.html)**
-and it builds a `.fap` against FoxFW v2.0 for you — no local toolchain
+and it builds a `.fap` against FoxFW v2.1 for you — no local toolchain
 install, no GitHub account or login needed.
 
 ---
@@ -402,7 +400,7 @@ README.md            ← This file
 ---
 
 <div align="center">
-  <sub>FoxFW v2.0 &nbsp;·&nbsp; foxcustomfirmware@gmail.com<br>
+  <sub>FoxFW v2.1 &nbsp;·&nbsp; foxcustomfirmware@gmail.com<br>
 Michael Joyce, also known as <b>AussieMike86</b><br>
 Adam Alioa, also known as <b>z4men</b>
   </sub>

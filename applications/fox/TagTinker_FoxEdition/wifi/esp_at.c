@@ -8,7 +8,7 @@
 #include <stdlib.h>
 
 #define ESP_AT_RX_BUFFER   8192
-#define ESP_AT_QUEUE_DEPTH 2
+#define ESP_AT_QUEUE_DEPTH 8
 
 struct EspAt {
     FuriHalSerialHandle* serial;
@@ -19,6 +19,9 @@ struct EspAt {
     FuriThread* worker;
     volatile bool running;
     volatile bool raw_mode;
+    const char* volatile raw_trigger;
+    char line[ESP_AT_LINE_MAX];
+    EspAtMsg emit_msg;
 };
 
 static void esp_at_rx_callback(FuriHalSerialHandle* handle, FuriHalSerialRxEvent event, void* context) {
@@ -29,22 +32,19 @@ static void esp_at_rx_callback(FuriHalSerialHandle* handle, FuriHalSerialRxEvent
     }
 }
 
-static EspAtMsg s_emit_msg;
-
 static void esp_at_emit_line(EspAt* esp_at, const char* text, size_t length) {
     if(length == 0) return;
-    memset(&s_emit_msg, 0, sizeof(s_emit_msg));
     size_t copy_len = length < (ESP_AT_LINE_MAX - 1) ? length : (ESP_AT_LINE_MAX - 1);
-    memcpy(s_emit_msg.line, text, copy_len);
-    s_emit_msg.line[copy_len] = '\0';
+    memcpy(esp_at->emit_msg.line, text, copy_len);
+    esp_at->emit_msg.line[copy_len] = '\0';
 
-    furi_message_queue_put(esp_at->msg_queue, &s_emit_msg, 0);
+    furi_message_queue_put(esp_at->msg_queue, &esp_at->emit_msg, 0);
 }
 
 static int32_t esp_at_worker(void* context) {
     EspAt* esp_at = context;
 
-    static char line[ESP_AT_LINE_MAX];
+    char* line = esp_at->line;
     size_t line_len = 0;
 
     while(esp_at->running) {
@@ -60,6 +60,10 @@ static int32_t esp_at_worker(void* context) {
         if(byte == '\n') {
             size_t n = line_len;
             if(n > 0 && line[n - 1] == '\r') n--;
+            const char* trigger = esp_at->raw_trigger;
+            if(trigger && n >= strlen(trigger) && strncmp(line, trigger, strlen(trigger)) == 0) {
+                esp_at->raw_mode = true;
+            }
             esp_at_emit_line(esp_at, line, n);
             line_len = 0;
         } else if(line_len < ESP_AT_LINE_MAX - 1) {
@@ -94,6 +98,7 @@ EspAt* esp_at_alloc(FuriHalSerialId serial_id, uint32_t baud_rate) {
     esp_at->msg_queue = furi_message_queue_alloc(ESP_AT_QUEUE_DEPTH, sizeof(EspAtMsg));
     esp_at->running = true;
     esp_at->raw_mode = false;
+    esp_at->raw_trigger = NULL;
     esp_at->serial = handle;
     esp_at->expansion = expansion;
 
@@ -141,14 +146,8 @@ bool esp_at_receive(EspAt* esp_at, EspAtMsg* msg, uint32_t timeout_ms) {
     return furi_message_queue_get(esp_at->msg_queue, msg, timeout_ms) == FuriStatusOk;
 }
 
-void esp_at_set_baud(EspAt* esp_at, uint32_t baud_rate) {
-    furi_hal_serial_tx_wait_complete(esp_at->serial);
-    furi_hal_serial_set_br(esp_at->serial, baud_rate);
-}
-
-void esp_at_begin_raw(EspAt* esp_at) {
-    esp_at->raw_mode = true;
-    furi_delay_ms(10);
+void esp_at_arm_raw(EspAt* esp_at, const char* line_prefix) {
+    esp_at->raw_trigger = line_prefix;
 }
 
 size_t esp_at_read_raw(EspAt* esp_at, uint8_t* buf, size_t len, uint32_t timeout_ms) {
@@ -167,5 +166,6 @@ size_t esp_at_read_raw(EspAt* esp_at, uint8_t* buf, size_t len, uint32_t timeout
 }
 
 void esp_at_end_raw(EspAt* esp_at) {
+    esp_at->raw_trigger = NULL;
     esp_at->raw_mode = false;
 }

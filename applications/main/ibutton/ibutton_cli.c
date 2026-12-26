@@ -7,7 +7,10 @@
 
 #include <ibutton/ibutton_key.h>
 #include <ibutton/ibutton_worker.h>
+#include <ibutton/ibutton_settings.h>
 #include <ibutton/ibutton_protocols.h>
+
+#include <notification/notification_messages.h>
 
 static void ibutton_cli_print_usage(void) {
     printf("Usage:\r\n");
@@ -26,7 +29,6 @@ static bool ibutton_cli_parse_key(iButtonProtocols* protocols, iButtonKey* key, 
     FuriString* name = furi_string_alloc();
 
     do {
-
         if(!args_read_string_and_trim(args, name)) break;
 
         const char first = furi_string_get_char(name, 0);
@@ -131,6 +133,8 @@ void ibutton_cli_write(PipeSide* pipe, FuriString* args) {
     iButtonWriteContext write_context;
     write_context.event = furi_event_flag_alloc();
 
+    NotificationApp* notification = furi_record_open(RECORD_NOTIFICATION);
+
     ibutton_worker_start_thread(worker);
     ibutton_worker_write_set_callback(worker, ibutton_cli_worker_write_cb, &write_context);
 
@@ -150,6 +154,7 @@ void ibutton_cli_write(PipeSide* pipe, FuriString* args) {
         ibutton_cli_print_key(protocols, key);
         printf("Press Ctrl+C to abort\r\n");
 
+        ibutton_worker_set_write_targets(worker, ibutton_settings_get_write_targets());
         ibutton_worker_write_id_start(worker, key);
         while(true) {
             uint32_t flags = furi_event_flag_wait(
@@ -161,7 +166,18 @@ void ibutton_cli_write(PipeSide* pipe, FuriString* args) {
                     printf("Write success\r\n");
                     break;
                 } else if(write_context.result == iButtonWorkerWriteCannotWrite) {
-                    printf("Write fail\r\n");
+                    FuriString* reason = furi_string_alloc();
+                    ibutton_protocols_render_error(protocols, key, reason);
+                    printf(
+                        "Write fail%s%s\r\n",
+                        furi_string_empty(reason) ? "" : ": ",
+                        furi_string_get_cstr(reason));
+                    furi_string_free(reason);
+                    notification_message(notification, &sequence_error);
+                    break;
+                } else if(write_context.result == iButtonWorkerWriteNoEnabledTarget) {
+                    printf("Every blank that can write it is disabled in iButton -> Settings "
+                           "-> Write Blanks.\r\n");
                     break;
                 }
             }
@@ -176,6 +192,8 @@ void ibutton_cli_write(PipeSide* pipe, FuriString* args) {
     ibutton_key_free(key);
     ibutton_worker_free(worker);
     ibutton_protocols_free(protocols);
+
+    furi_record_close(RECORD_NOTIFICATION);
 
     furi_event_flag_free(write_context.event);
 }

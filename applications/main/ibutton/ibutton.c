@@ -122,6 +122,8 @@ iButton* ibutton_alloc(void) {
     view_dispatcher_add_view(
         ibutton->view_dispatcher, iButtonViewWidget, widget_get_view(ibutton->widget));
 
+    ibutton->variable_item_list = NULL;
+
     ibutton->loading = loading_alloc();
     view_dispatcher_add_view(
         ibutton->view_dispatcher, iButtonViewLoading, loading_get_view(ibutton->loading));
@@ -131,6 +133,11 @@ iButton* ibutton_alloc(void) {
 
 void ibutton_free(iButton* ibutton) {
     furi_assert(ibutton);
+
+    if(ibutton->variable_item_list) {
+        view_dispatcher_remove_view(ibutton->view_dispatcher, iButtonViewVariableItemList);
+        variable_item_list_free(ibutton->variable_item_list);
+    }
 
     view_dispatcher_remove_view(ibutton->view_dispatcher, iButtonViewLoading);
     loading_free(ibutton->loading);
@@ -300,6 +307,7 @@ int32_t ibutton_app(void* arg) {
     }
 
     view_dispatcher_run(ibutton->view_dispatcher);
+    scene_manager_stop(ibutton->scene_manager);
 
     if(ibutton->rpc) {
         rpc_system_app_set_callback(ibutton->rpc, NULL, NULL);

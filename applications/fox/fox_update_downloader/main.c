@@ -472,20 +472,23 @@ static bool probe_esp32(UpdaterApp* app, size_t pin_index, size_t baud_index) {
     if(!app->esp_at) return false;
 
     esp_at_send(app->esp_at, "info");
-    EspAtMsg msg;
+    EspAtMsg* msg = malloc(sizeof(EspAtMsg));
+    bool found = false;
     uint32_t deadline = furi_get_tick() + 1500;
-    while(furi_get_tick() < deadline) {
+    while(!found && furi_get_tick() < deadline) {
         uint32_t remaining = deadline - furi_get_tick();
-        if(!esp_at_receive(app->esp_at, &msg, remaining)) break;
-        if(strcmp(msg.line, "Fox ESP32 Firmware") == 0) {
-            app->pin_option_index = pin_index;
-            app->baud_option_index = baud_index;
+        if(!esp_at_receive(app->esp_at, msg, remaining)) break;
+        found = strncmp(msg->line, "Fox ESP32 Firmware", strlen("Fox ESP32 Firmware")) == 0;
+    }
+    free(msg);
+    if(found) {
+        app->pin_option_index = pin_index;
+        app->baud_option_index = baud_index;
 
-            GpioRemapSettings gpio_remap = {.esp32_uart_channel = (uint8_t)pin_index};
-            gpio_remap_settings_save(&gpio_remap);
+        GpioRemapSettings gpio_remap = {.esp32_uart_channel = (uint8_t)pin_index};
+        gpio_remap_settings_save(&gpio_remap);
 
-            return true;
-        }
+        return true;
     }
     esp_at_free(app->esp_at);
     app->esp_at = NULL;
@@ -493,7 +496,20 @@ static bool probe_esp32(UpdaterApp* app, size_t pin_index, size_t baud_index) {
 }
 
 static void proceed_after_detection(UpdaterApp* app) {
-
+    esp_at_send(app->esp_at, "[WIFI/STATUS]");
+    EspAtMsg* wmsg = malloc(sizeof(EspAtMsg));
+    bool wifi_off = esp_at_receive(app->esp_at, wmsg, 5000) &&
+                    strcmp(wmsg->line, "[WIFI/STATUS/SUCCESS]false") == 0;
+    free(wmsg);
+    if(wifi_off) {
+        app->message_view_detecting = false;
+        app->message_view_wifi_not_connected = true;
+        app->current_view = UpdaterViewMessage;
+        view_dispatcher_switch_to_view(app->view_dispatcher, UpdaterViewMessage);
+        with_view_model(app->message_view, uint8_t * _m, { UNUSED(_m); }, true);
+        return;
+    }
+    app->message_view_wifi_not_connected = false;
     app->current_view = UpdaterViewMenu;
     view_dispatcher_switch_to_view(app->view_dispatcher, UpdaterViewMenu);
 }
@@ -501,6 +517,7 @@ static void proceed_after_detection(UpdaterApp* app) {
 static void run_detection(UpdaterApp* app) {
     app->message_view_detecting = true;
     app->message_view_not_detected_focus_left = false;
+    app->message_view_wifi_not_connected = false;
     app->current_view = UpdaterViewMessage;
     view_dispatcher_switch_to_view(app->view_dispatcher, UpdaterViewMessage);
     with_view_model(app->message_view, uint8_t * _m, { UNUSED(_m); }, true);

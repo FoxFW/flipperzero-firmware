@@ -4,6 +4,7 @@ App(
     apptype=FlipperAppType.MENUEXTERNAL,
     targets=["f7"],
     entry_point="ibutton_app",
+    sources=["*.c*", "!plugins", "!ibutton_cli.c"],
     icon="A_iButton_14",
     stack_size=4 * 1024,
     order= 40,
@@ -14,10 +15,48 @@ App(
 )
 
 App(
+    appid="ibutton_settings",
+    targets=["f7"],
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="ibutton_settings_plugin_ep",
+    requires=["ibutton"],
+    sources=[
+        "plugins/settings/*.c",
+        "ibutton_settings.c",
+        "ibutton_write_targets.c",
+        "protocols/blanks/*.c",
+        "protocols/misc/protocol_cyfral.c",
+    ],
+    fal_embedded=True,
+)
+
+App(
+    appid="ibutton_extra",
+    targets=["f7"],
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="ibutton_extra_plugin_ep",
+    requires=["ibutton"],
+    sources=["plugins/extra/*.c"],
+    fal_embedded=True,
+)
+
+App(
     appid="cli_ikey",
     targets=["f7"],
     apptype=FlipperAppType.PLUGIN,
     entry_point="cli_ikey_ep",
     requires=["cli"],
-    sources=["ibutton_cli.c"],
+    sources=[
+        "ibutton_cli.c",
+        "ibutton_key.c",
+        "ibutton_protocols.c",
+        "ibutton_settings.c",
+        "ibutton_worker.c",
+        "ibutton_worker_modes.c",
+        "ibutton_write_targets.c",
+        "protocols/protocol_group_defs.c",
+        "protocols/blanks/*.c",
+        "protocols/dallas/*.c",
+        "protocols/misc/*.c",
+    ],
 )

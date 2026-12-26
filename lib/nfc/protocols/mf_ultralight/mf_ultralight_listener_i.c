@@ -635,3 +635,15 @@ bool mf_ultralight_c_check_access(
 
     return access_success;
 }
+
+bool mf_ultralight_aes_check_access(
+    const MfUltralightData* data,
+    const uint16_t start_page,
+    const MfUltralightListenerAccessType access_type,
+    const MfUltralightListenerAuthState auth_state) {
+    if(auth_state == MfUltralightListenerAuthStateSuccess) return true;
+    if(start_page < data->page[MF_ULTRALIGHT_AES_CFG_PAGE].data[3]) return true;
+
+    return access_type == MfUltralightListenerAccessTypeRead &&
+           !(data->page[MF_ULTRALIGHT_AES_ACCESS_PAGE].data[0] & MF_ULTRALIGHT_AES_ACCESS_PROT);
+}

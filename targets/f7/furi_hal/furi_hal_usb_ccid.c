@@ -270,6 +270,8 @@ static void ccid_deinit(usbd_device* dev) {
     usbd_reg_config(dev, NULL);
     usbd_reg_control(dev, NULL);
 
+    furi_semaphore_free(furi_hal_usb_ccid->ccid_semaphore);
+
     furi_kernel_lock();
     free(usb_ccid.str_prod_descr);
     free(usb_ccid.str_serial_descr);

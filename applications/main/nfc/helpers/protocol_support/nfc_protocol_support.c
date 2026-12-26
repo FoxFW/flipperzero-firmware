@@ -398,12 +398,14 @@ static bool nfc_protocol_support_scene_read_on_event(NfcApp* instance, SceneMana
         if(event.event == NfcCustomEventPollerSuccess) {
             nfc_poller_stop(instance->poller);
             nfc_poller_free(instance->poller);
+            instance->poller = NULL;
             notification_message(instance->notifications, &sequence_success);
             scene_manager_next_scene(instance->scene_manager, NfcSceneReadSuccess);
             consumed = true;
         } else if(event.event == NfcCustomEventPollerIncomplete) {
             nfc_poller_stop(instance->poller);
             nfc_poller_free(instance->poller);
+            instance->poller = NULL;
             bool card_read = nfc_supported_cards_read(
                 instance->nfc_supported_cards, instance->nfc_device, instance->nfc);
             if(card_read) {
@@ -419,6 +421,7 @@ static bool nfc_protocol_support_scene_read_on_event(NfcApp* instance, SceneMana
         } else if(event.event == NfcCustomEventPollerFailure) {
             nfc_poller_stop(instance->poller);
             nfc_poller_free(instance->poller);
+            instance->poller = NULL;
             if(scene_manager_has_previous_scene(instance->scene_manager, NfcSceneDetect)) {
                 scene_manager_search_and_switch_to_previous_scene(
                     instance->scene_manager, NfcSceneDetect);
@@ -446,6 +449,11 @@ static bool nfc_protocol_support_scene_read_on_event(NfcApp* instance, SceneMana
 }
 
 static void nfc_protocol_support_scene_read_on_exit(NfcApp* instance) {
+    if(instance->poller) {
+        nfc_poller_stop(instance->poller);
+        nfc_poller_free(instance->poller);
+        instance->poller = NULL;
+    }
     popup_reset(instance->popup);
 
     widget_reset(instance->widget);
@@ -614,6 +622,7 @@ static bool
 
 static void nfc_protocol_support_scene_read_success_on_exit(NfcApp* instance) {
     notification_message_block(instance->notifications, &sequence_reset_green);
+    popup_reset(instance->popup);
     widget_reset(instance->widget);
 }
 
@@ -793,20 +802,45 @@ static bool
 
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == NfcCustomEventTextInputDone) {
-            if(!furi_string_empty(instance->file_name)) {
-                nfc_delete(instance);
+            FuriString* replaced_path = furi_string_alloc_set(instance->file_path);
+            FuriString* replaced_name = furi_string_alloc_set(instance->file_name);
+            if(furi_string_end_with_str(replaced_path, NFC_APP_SHADOW_EXTENSION)) {
+                furi_string_replace_at(
+                    replaced_path, furi_string_size(replaced_path) - 4, 4, NFC_APP_EXTENSION);
             }
+            const bool had_file = !furi_string_empty(instance->file_name);
+
             furi_string_set(instance->file_name, instance->text_store);
 
-            if(nfc_save(instance)) {
+            const bool saved = nfc_save(instance);
+            if(saved) {
+                if(!nfc_delete_shadow_file(instance)) {
+                    FURI_LOG_E(TAG, "Failed to remove stale shadow file");
+                }
+                if(had_file && !storage_common_equivalent_path(
+                                   instance->storage,
+                                   furi_string_get_cstr(replaced_path),
+                                   furi_string_get_cstr(instance->file_path))) {
+                    if(!nfc_delete_file(instance, replaced_path)) {
+                        FURI_LOG_E(TAG, "Failed to remove replaced file");
+                    }
+                }
+            } else {
+                furi_string_set(instance->file_path, replaced_path);
+                furi_string_set(instance->file_name, replaced_name);
+            }
+            furi_string_free(replaced_name);
+            furi_string_free(replaced_path);
+
+            if(saved) {
                 scene_manager_next_scene(instance->scene_manager, NfcSceneSaveSuccess);
 
                 const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
                 consumed = nfc_protocol_support_get(protocol, instance)
                                ->scene_save_name.on_event(instance, event);
             } else {
-                consumed = scene_manager_search_and_switch_to_previous_scene(
-                    instance->scene_manager, NfcSceneStart);
+                view_dispatcher_switch_to_view(instance->view_dispatcher, NfcViewTextInput);
+                consumed = true;
             }
         }
     }
@@ -1132,6 +1166,7 @@ static void nfc_protocol_support_scene_write_on_exit(NfcApp* instance) {
     if(instance->poller) {
         nfc_poller_stop(instance->poller);
         nfc_poller_free(instance->poller);
+        instance->poller = NULL;
     }
 
     popup_reset(instance->popup);

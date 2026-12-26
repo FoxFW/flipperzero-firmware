@@ -18,7 +18,7 @@
 static const SubGhzBlockConst subghz_protocol_dickert_mahs_const = {
     .te_short = 400,
     .te_long = 800,
-    .te_delta = 100,
+    .te_delta = 150,
     .min_count_bit_for_found = 36,
 };
 
@@ -89,26 +89,9 @@ void subghz_protocol_decoder_dickert_mahs_feed(void* context, bool level, uint32
 
     switch(instance->decoder.parser_step) {
     case DickertMAHSDecoderStepReset:
-
-        if(instance->decoder.decode_count_bit >=
-               subghz_protocol_dickert_mahs_const.min_count_bit_for_found &&
-           instance->decoder.decode_count_bit <= 40) {
-            instance->generic.serial = 0x0;
-            instance->generic.btn = 0x0;
-
-            instance->generic.data = instance->decoder.decode_data;
-            instance->generic.data_count_bit = instance->decoder.decode_count_bit;
-
-            if(instance->base.callback)
-                instance->base.callback(&instance->base, instance->base.context);
-
-            instance->decoder.decode_data = 0;
-            instance->decoder.decode_count_bit = 0;
-        }
-
-        if((!level) && (DURATION_DIFF(duration, subghz_protocol_dickert_mahs_const.te_long * 50) <
-                        subghz_protocol_dickert_mahs_const.te_delta * 70)) {
-
+        if((!level) &&
+           (DURATION_DIFF(duration, subghz_protocol_dickert_mahs_const.te_short * 112) <
+            subghz_protocol_dickert_mahs_const.te_delta * 35)) {
             instance->decoder.parser_step = DickertMAHSDecoderStepInitial;
         }
         break;
@@ -118,23 +101,50 @@ void subghz_protocol_decoder_dickert_mahs_feed(void* context, bool level, uint32
         } else if(
             DURATION_DIFF(duration, subghz_protocol_dickert_mahs_const.te_short) <
             subghz_protocol_dickert_mahs_const.te_delta) {
-
             instance->decoder.parser_step = DickertMAHSDecoderStepRecording;
             instance->decoder.decode_data = 0;
             instance->decoder.decode_count_bit = 0;
+            instance->tmp_cnt = 0;
         } else {
             instance->decoder.parser_step = DickertMAHSDecoderStepReset;
         }
         break;
     case DickertMAHSDecoderStepRecording:
         if((!level && instance->tmp_cnt == 0) || (level && instance->tmp_cnt == 1)) {
-            instance->tmp[instance->tmp_cnt] = duration;
+            if(!level && (instance->tmp_cnt == 0) &&
+               (duration > (uint32_t)subghz_protocol_dickert_mahs_const.te_long * 10)) {
+                bool is_header =
+                    (DURATION_DIFF(duration, subghz_protocol_dickert_mahs_const.te_short * 112) <
+                     subghz_protocol_dickert_mahs_const.te_delta * 35);
+                instance->decoder.parser_step = is_header ? DickertMAHSDecoderStepInitial :
+                                                            DickertMAHSDecoderStepReset;
 
+                if(instance->decoder.decode_count_bit ==
+                   subghz_protocol_dickert_mahs_const.min_count_bit_for_found) {
+                    instance->generic.serial = 0x0;
+                    instance->generic.btn = 0x0;
+
+                    instance->generic.data = instance->decoder.decode_data;
+                    instance->generic.data_count_bit = instance->decoder.decode_count_bit;
+
+                    if(instance->base.callback)
+                        instance->base.callback(&instance->base, instance->base.context);
+                }
+
+                instance->decoder.decode_data = 0;
+                instance->decoder.decode_count_bit = 0;
+                break;
+            }
+
+            instance->tmp[instance->tmp_cnt] = duration;
             instance->tmp_cnt++;
 
             if(instance->tmp_cnt == 2) {
-                if(DURATION_DIFF(instance->tmp[0] + instance->tmp[1], 1200) <
-                   subghz_protocol_dickert_mahs_const.te_delta) {
+                instance->tmp_cnt = 0;
+                if((instance->decoder.decode_count_bit <
+                    subghz_protocol_dickert_mahs_const.min_count_bit_for_found) &&
+                   (DURATION_DIFF(instance->tmp[0] + instance->tmp[1], 1200) <
+                    subghz_protocol_dickert_mahs_const.te_delta)) {
                     if(DURATION_DIFF(instance->tmp[0], subghz_protocol_dickert_mahs_const.te_long) <
                        subghz_protocol_dickert_mahs_const.te_delta) {
                         subghz_protocol_blocks_add_bit(&instance->decoder, 1);
@@ -143,11 +153,10 @@ void subghz_protocol_decoder_dickert_mahs_feed(void* context, bool level, uint32
                             instance->tmp[0], subghz_protocol_dickert_mahs_const.te_short) <
                         subghz_protocol_dickert_mahs_const.te_delta) {
                         subghz_protocol_blocks_add_bit(&instance->decoder, 0);
+                    } else {
+                        instance->decoder.parser_step = DickertMAHSDecoderStepReset;
                     }
-
-                    instance->tmp_cnt = 0;
                 } else {
-                    instance->tmp_cnt = 0;
                     instance->decoder.parser_step = DickertMAHSDecoderStepReset;
                 }
             }

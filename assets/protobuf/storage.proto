@@ -13,6 +13,7 @@ message File {
     uint32 size = 3;
     bytes data = 4;
     string md5sum = 5;
+    uint32 date = 50;
 }
 
 message InfoRequest {

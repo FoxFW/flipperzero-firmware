@@ -13,6 +13,8 @@ static void lfrfid_write_callback(LFRFIDWorkerWriteResult result, void* context)
         event = LfRfidEventWriteFobCannotBeWritten;
     } else if(result == LFRFIDWorkerWriteTooLongToWrite) {
         event = LfRfidEventWriteTooLongToWrite;
+    } else if(result == LFRFIDWorkerWriteNoEnabledTarget) {
+        event = LfRfidEventWriteNoEnabledTarget;
     }
 
     view_dispatcher_send_custom_event(app->view_dispatcher, event);
@@ -47,6 +49,7 @@ void lfrfid_scene_write_on_enter(void* context) {
     size_t size = protocol_dict_get_data_size(app->dict, app->protocol_id);
     protocol_dict_get_data(app->dict, app->protocol_id, app->old_key_data, size);
 
+    lfrfid_worker_set_write_targets(app->lfworker, lfrfid_settings_get_write_targets());
     lfrfid_worker_start_thread(app->lfworker);
     lfrfid_worker_write_start(
         app->lfworker, (LFRFIDProtocol)app->protocol_id, lfrfid_write_callback, app);
@@ -67,6 +70,12 @@ bool lfrfid_scene_write_on_event(void* context, SceneManagerEvent event) {
 
             popup_set_header(popup, "Error", 64, 3, AlignCenter, AlignTop);
             popup_set_text(popup, "This protocol\ncannot be written", 3, 17, AlignLeft, AlignTop);
+            notification_message(app->notifications, &sequence_blink_start_red);
+            consumed = true;
+        } else if(event.event == LfRfidEventWriteNoEnabledTarget) {
+            popup_set_header(popup, "Error", 64, 3, AlignCenter, AlignTop);
+            popup_set_text(
+                popup, "Turn on a chip for\nthis tag in Settings", 3, 17, AlignLeft, AlignTop);
             notification_message(app->notifications, &sequence_blink_start_red);
             consumed = true;
         } else if(

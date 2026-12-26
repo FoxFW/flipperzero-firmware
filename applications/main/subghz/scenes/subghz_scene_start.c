@@ -35,6 +35,13 @@ void subghz_scene_start_launch_and_exit(
         }
         storage_file_close(f);
         storage_file_free(f);
+        File* ft = storage_file_alloc(storage);
+        if(storage_file_open(ft, "/ext/apps_data/subghz/.focus_tick", FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+            uint32_t boot_tick = furi_get_tick();
+            storage_file_write(ft, &boot_tick, sizeof(boot_tick));
+        }
+        storage_file_close(ft);
+        storage_file_free(ft);
         furi_record_close(RECORD_STORAGE);
     }
 
@@ -184,11 +191,8 @@ void subghz_scene_start_on_enter(void* context) {
 bool subghz_scene_start_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
     if(event.type == SceneManagerEventTypeBack) {
-        if(!scene_manager_previous_scene(subghz->scene_manager)) {
-
-            scene_manager_stop(subghz->scene_manager);
-            view_dispatcher_stop(subghz->view_dispatcher);
-        }
+        scene_manager_stop(subghz->scene_manager);
+        view_dispatcher_stop(subghz->view_dispatcher);
         return true;
     } else if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubmenuIndexReadRAW) {

@@ -1195,6 +1195,9 @@ void* subghz_protocol_encoder_keeloq_alloc(SubGhzEnvironment* environment) {
 void subghz_protocol_encoder_keeloq_free(void* context) {
     furi_assert(context);
     SubGhzProtocolEncoderKeeloq* instance = context;
+    uint8_t kl_type = instance->keystore->kl_type;
+    subghz_keystore_reset_kl(instance->keystore);
+    instance->keystore->kl_type = kl_type;
     furi_string_free(instance->manufacture_from_file);
     free(instance->encoder.upload);
     free(instance);

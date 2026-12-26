@@ -227,6 +227,11 @@ static inline InfraredErrorCode
             break;
         }
 
+        if(timings_size == 0) {
+            error = InfraredErrorCodeSignalRawIsInvalid;
+            break;
+        }
+
         uint32_t* timings = malloc(sizeof(uint32_t) * timings_size);
         if(!flipper_format_read_uint32(ff, INFRARED_SIGNAL_DATA_KEY, timings, timings_size)) {
             error = InfraredErrorCodeSignalRawUnableToReadData;

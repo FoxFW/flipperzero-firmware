@@ -6,6 +6,7 @@
 #include <applications.h>
 #include <flipper_application/flipper_application.h>
 #include <string.h>
+#include <strings.h>
 
 bool main_menu_layout_entry_is_protected(const MainMenuLayoutEntry* entry) {
     if(entry->kind == MainMenuEntryKindApplications) return true;
@@ -258,9 +259,43 @@ void main_menu_layout_save(const MainMenuLayout* layout) {
     furi_record_close(RECORD_STORAGE);
 }
 
+static bool main_menu_layout_canonicalize_entry(MainMenuLayoutEntry* e) {
+    const char* canonical = NULL;
+    if(e->kind == MainMenuEntryKindInternal) {
+        for(size_t i = 0; i < FLIPPER_APPS_COUNT; i++) {
+            if(strcmp(FLIPPER_APPS[i].name, e->identifier) == 0) return false;
+            if(!canonical && strcasecmp(FLIPPER_APPS[i].name, e->identifier) == 0) {
+                canonical = FLIPPER_APPS[i].name;
+            }
+        }
+    } else if(e->kind == MainMenuEntryKindExternal) {
+        for(size_t i = 0; i < FLIPPER_EXTERNAL_APPS_COUNT; i++) {
+            if(strcmp(FLIPPER_EXTERNAL_APPS[i].name, e->identifier) == 0) return false;
+            if(!canonical && strcasecmp(FLIPPER_EXTERNAL_APPS[i].name, e->identifier) == 0) {
+                canonical = FLIPPER_EXTERNAL_APPS[i].name;
+            }
+        }
+    }
+    if(!canonical) return false;
+    if(e->label[0] == '\0' || strcasecmp(e->label, e->identifier) == 0) {
+        strlcpy(e->label, canonical, sizeof(e->label));
+    }
+    strlcpy(e->identifier, canonical, sizeof(e->identifier));
+    return true;
+}
+
+static bool main_menu_layout_canonicalize(MainMenuLayout* layout) {
+    bool changed = false;
+    for(uint8_t i = 0; i < layout->count; i++) {
+        if(main_menu_layout_canonicalize_entry(&layout->entries[i])) changed = true;
+    }
+    return changed;
+}
+
 bool main_menu_layout_load(MainMenuLayout* layout) {
     bool existed = false;
     if(main_menu_layout_read_file(layout, &existed)) {
+        if(main_menu_layout_canonicalize(layout)) main_menu_layout_save(layout);
         return true;
     }
     if(!existed) {

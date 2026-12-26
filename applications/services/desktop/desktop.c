@@ -22,6 +22,7 @@
 #include "furi_hal_power.h"
 #include <power/power_service/power.h>
 #include <rpc/rpc.h>
+#include <toolbox/heap_alloc_guard.h>
 #include <gui/modules/fox_theme.h>
 #include <namechanger/namechanger.h>
 #include <flipper_format/flipper_format.h>
@@ -89,7 +90,7 @@ static void desktop_cli_vcp_session_lock_release(void) {
 #define FOX_UPDATE_2011_FLAG_PATH        "/ext/System/.fox_update_2011.done"
 #define FOX_UPDATE_SUBGHZ_SETTINGS_PATH  EXT_PATH("subghz/assets/last_subghz.settings")
 #define FOX_UPDATE_SUBGHZ_RSSI_KEY       "RSSI"
-#define FOX_UPDATE_SUBGHZ_RSSI           (-65.0f)
+#define FOX_UPDATE_SUBGHZ_RSSI           (-75.0f)
 #define FOX_UPDATE_WALLPAPER_BACKUP_MAX  100
 
 #define FOX_ESP32_WIFI_STATUS_PATH EXT_PATH("apps_data/fox_esp32/wifi_status.txt")
@@ -746,7 +747,7 @@ static void desktop_wifi_icon_draw_callback(Canvas* canvas, void* context) {
     } else {
         icon = &I_WiFi_Disconnected_9x8;
     }
-    canvas_draw_icon(canvas, 2, 0, icon);
+    canvas_draw_icon(canvas, 0, 0, icon);
 }
 
 static void desktop_refresh_wifi_icon(Desktop* desktop) {
@@ -772,6 +773,8 @@ static void desktop_refresh_wifi_icon(Desktop* desktop) {
 }
 
 #define FOX_ESP32_WIFI_RECHECK_MS        15000
+#define FOX_IDLE_CHECK_QUIET_MS          5000
+#define FOX_IDLE_CHECK_POLL_MS           2000
 #define FOX_ESP32_WIFI_DISCOVERY_MS      (1 * 60 * 1000)
 #define FOX_ESP32_WIFI_PROBE_TIMEOUT_MS  500
 #define FOX_ESP32_WIFI_PROBE_BAUD        115200
@@ -799,7 +802,7 @@ static int fox_wifi_probe_pins(FuriHalSerialId serial_id) {
 
     FuriHalSerialHandle* handle = furi_hal_serial_control_acquire(serial_id);
     if(handle == NULL) {
-
+        expansion_enable(expansion);
         furi_record_close(RECORD_EXPANSION);
         return -1;
     }
@@ -870,6 +873,7 @@ static void fox_tz_refresh_send(FuriHalSerialId serial_id) {
 
     FuriHalSerialHandle* handle = furi_hal_serial_control_acquire(serial_id);
     if(handle == NULL) {
+        expansion_enable(expansion);
         furi_record_close(RECORD_EXPANSION);
         return;
     }
@@ -918,15 +922,40 @@ static void fox_wifi_mark_esp32_seen(Storage* storage) {
 
 bool subghz_devices_try_init_internal_only(void);
 
+static void desktop_activity_callback(const void* value, void* context) {
+    UNUSED(value);
+    Desktop* desktop = context;
+    desktop->last_input_tick = furi_get_tick();
+}
+
+static bool desktop_is_showing(Desktop* desktop) {
+    if(desktop->app_running || desktop->locked || !desktop->on_main_scene) return false;
+    return gui_active_view_port_count(desktop->gui, GuiLayerFullscreen) == 0 &&
+           gui_active_view_port_count(desktop->gui, GuiLayerWindow) == 0;
+}
+
+static bool desktop_is_showing_and_idle(Desktop* desktop) {
+    uint32_t last_input = desktop->last_input_tick;
+    if(last_input && (furi_get_tick() - last_input) < furi_ms_to_ticks(FOX_IDLE_CHECK_QUIET_MS)) {
+        return false;
+    }
+    return desktop_is_showing(desktop) && !loader_is_locked(desktop->loader);
+}
+
 static void desktop_cc1101_ext_check(Desktop* desktop) {
 
-    if(desktop->app_running || desktop->locked || loader_is_locked(desktop->loader)) {
+    if(!desktop_is_showing_and_idle(desktop)) return;
+
+    if(!heap_alloc_guard_try_lock(0)) return;
+    if(!desktop_is_showing(desktop)) {
+        heap_alloc_guard_unlock();
         return;
     }
 
     bool connected = false;
 
     if(!subghz_devices_try_init_internal_only()) {
+        heap_alloc_guard_unlock();
         return;
     }
     if(subghz_devices_load_external()) {
@@ -936,6 +965,7 @@ static void desktop_cc1101_ext_check(Desktop* desktop) {
         }
     }
     subghz_devices_deinit();
+    heap_alloc_guard_unlock();
 
     if(connected != desktop->cc1101_connected) {
         desktop->cc1101_connected = connected;
@@ -958,8 +988,8 @@ static int32_t desktop_wifi_recheck_thread(void* context) {
         }
         first_pass = false;
 
-        if(desktop->app_running || desktop->locked || loader_is_locked(desktop->loader)) {
-            continue;
+        while(!desktop_is_showing_and_idle(desktop)) {
+            furi_delay_ms(FOX_IDLE_CHECK_POLL_MS);
         }
 
         FuriHalSerialId working_id = FuriHalSerialIdUsart;
@@ -1000,10 +1030,6 @@ static int32_t desktop_wifi_recheck_thread(void* context) {
         if(furi_get_tick() - thread_start_tick >= furi_ms_to_ticks(FOX_CC1101_BOOT_SETTLE_MS)) {
 
             furi_delay_ms(300);
-
-            if(desktop->app_running || desktop->locked || loader_is_locked(desktop->loader)) {
-                continue;
-            }
 
             desktop_cc1101_ext_check(desktop);
         }
@@ -1942,7 +1968,7 @@ static Desktop* desktop_alloc(void) {
     gui_add_view_port(desktop->gui, desktop->lock_icon_viewport, GuiLayerStatusBarLeft);
 
     desktop->clock_viewport = view_port_alloc();
-    view_port_set_width(desktop->clock_viewport, 50);
+    view_port_set_width(desktop->clock_viewport, 44);
     view_port_draw_callback_set(desktop->clock_viewport, desktop_clock_draw_callback, desktop);
     view_port_enabled_set(desktop->clock_viewport, false);
     gui_add_view_port(desktop->gui, desktop->clock_viewport, GuiLayerStatusBarCenter);
@@ -1959,7 +1985,7 @@ static Desktop* desktop_alloc(void) {
     gui_add_view_port(desktop->gui, desktop->stealth_mode_icon_viewport, GuiLayerStatusBarLeft);
 
     desktop->wifi_icon_viewport = view_port_alloc();
-    view_port_set_width(desktop->wifi_icon_viewport, icon_get_width(&I_WiFi_Connected_9x8) + 2);
+    view_port_set_width(desktop->wifi_icon_viewport, icon_get_width(&I_WiFi_Connected_9x8));
     view_port_draw_callback_set(
         desktop->wifi_icon_viewport, desktop_wifi_icon_draw_callback, desktop);
     view_port_enabled_set(desktop->wifi_icon_viewport, true);
@@ -1977,6 +2003,7 @@ static Desktop* desktop_alloc(void) {
     desktop->storage = furi_record_open(RECORD_STORAGE);
     desktop->notification = furi_record_open(RECORD_NOTIFICATION);
     desktop->input_events_pubsub = furi_record_open(RECORD_INPUT_EVENTS);
+    furi_pubsub_subscribe(desktop->input_events_pubsub, desktop_activity_callback, desktop);
 
     desktop->auto_lock_timer =
         furi_timer_alloc(desktop_auto_lock_timer_callback, FuriTimerTypeOnce, desktop);

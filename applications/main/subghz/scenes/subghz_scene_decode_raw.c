@@ -209,6 +209,7 @@ static void subghz_decode_raw_run_recheck(SubGhz* subghz) {
             char* ppos = (char*)strchr(raw, ' ');
             int32_t dur;
             while(ppos && strint_to_int32(ppos, &ppos, &dur, 10) == StrintParseNoError) {
+                if(*ppos == ',') ppos++;
                 if(dur == 0 || dur < -1000000 || dur > 1000000) continue;
                 rc.cur_us += (uint32_t)(dur > 0 ? dur : -dur);
                 subghz_receiver_decode(receiver, dur > 0, (uint32_t)(dur > 0 ? dur : -dur));
@@ -291,7 +292,7 @@ bool subghz_scene_decode_raw_start(SubGhz* subghz) {
         }
 
         if(!success) {
-            subghz_file_encoder_worker_free(subghz->decode_raw_file_worker_encoder);
+            subghz_decode_raw_worker_free(subghz);
         }
     }
 
@@ -434,14 +435,7 @@ bool subghz_scene_decode_raw_on_event(void* context, SceneManagerEvent event) {
 
             subghz_txrx_set_rx_callback(subghz->txrx, NULL, subghz);
 
-            if(subghz->decode_raw_file_worker_encoder) {
-                if(subghz_file_encoder_worker_is_running(
-                       subghz->decode_raw_file_worker_encoder)) {
-                    subghz_file_encoder_worker_stop(subghz->decode_raw_file_worker_encoder);
-                }
-                subghz_file_encoder_worker_free(subghz->decode_raw_file_worker_encoder);
-                subghz->decode_raw_file_worker_encoder = NULL;
-            }
+            subghz_decode_raw_worker_free(subghz);
 
             subghz->state_notifications = SubGhzNotificationStateIDLE;
 

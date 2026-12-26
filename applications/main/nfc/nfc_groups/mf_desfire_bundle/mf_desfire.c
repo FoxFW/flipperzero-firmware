@@ -2,6 +2,8 @@
 
 #include <furi.h>
 
+#define TAG "MfDesfire"
+
 #define MF_DESFIRE_PROTOCOL_NAME "Mifare DESFire"
 
 #define MF_DESFIRE_HW_MINOR_TYPE          (0x00)
@@ -131,13 +133,24 @@ bool mf_desfire_load(MfDesfireData* data, FlipperFormat* ff, uint32_t version) {
         if(!iso14443_4a_load(data->iso14443_4a_data, ff, version)) break;
 
         if(!mf_desfire_version_load(&data->version, ff)) break;
+
+        Iso14443_3aData* iso14443_3a_data = iso14443_4a_get_base_data(data->iso14443_4a_data);
+        if(!iso14443_3a_data->sak_cl1 && iso14443_3a_data->uid_len == 7 &&
+           mf_desfire_get_type_from_version(&data->version) == MfDesfireTypeLight) {
+            iso14443_3a_data->sak_cl1 = 0x04;
+        }
+
         if(!mf_desfire_free_memory_load(&data->free_memory, ff)) break;
         if(!mf_desfire_key_settings_load(
                &data->master_key_settings, MF_DESFIRE_FFF_PICC_PREFIX, ff))
             break;
 
         const uint32_t master_key_version_count = data->master_key_settings.max_keys;
-        simple_array_init(data->master_key_versions, master_key_version_count);
+        if(master_key_version_count) {
+            simple_array_init(data->master_key_versions, master_key_version_count);
+        } else {
+            FURI_LOG_W(TAG, "PICC reports zero master keys, key versions skipped");
+        }
 
         uint32_t i;
         for(i = 0; i < master_key_version_count; ++i) {
@@ -268,7 +281,7 @@ bool mf_desfire_is_equal(const MfDesfireData* data, const MfDesfireData* other) 
                sizeof(MfDesfireKeySettings)) == 0 &&
            simple_array_is_equal(data->master_key_versions, other->master_key_versions) &&
            simple_array_is_equal(data->application_ids, other->application_ids) &&
-           simple_array_is_equal(data->applications, other->applications);
+           mf_desfire_application_array_is_equal(data->applications, other->applications);
 }
 
 MfDesfireType mf_desfire_get_type_from_version(const MfDesfireVersion* const version) {

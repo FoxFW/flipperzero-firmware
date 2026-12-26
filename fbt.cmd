@@ -6,6 +6,11 @@ if /I "%~1"=="menu" (
     exit /b %ERRORLEVEL%
 )
 
+if /I "%~1"=="cli" (
+    python "%~dp0scripts\serial_cli.py" %2 %3 %4 %5 %6 %7 %8 %9
+    exit /b %ERRORLEVEL%
+)
+
 set SCONS_EP=python -m SCons
 
 if [%FBT_NO_SYNC%] == [] (

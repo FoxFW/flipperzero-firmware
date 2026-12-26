@@ -7,6 +7,8 @@
 #ifndef FURI_RAM_EXEC
 
 #include <loader/loader.h>
+#include <version.h>
+#include <furi_hal_version.h>
 #endif
 
 #define TAG "GuiSrv"
@@ -184,6 +186,31 @@ static void gui_redraw_status_bar(Gui* gui, bool need_attention) {
     canvas_set_bitmap_mode(gui->canvas, 1);
     canvas_draw_icon(gui->canvas, 0, 0, &I_Background_128x11);
     canvas_set_bitmap_mode(gui->canvas, 0);
+
+#ifndef FURI_RAM_EXEC
+    if(!gui_view_port_find_enabled(gui->layers[GuiLayerStatusBarCenter])) {
+        canvas_set_color(gui->canvas, ColorBlack);
+        canvas_set_font(gui->canvas, FontSecondary);
+        const char* fox_fw_ver = version_get_version(furi_hal_version_get_firmware_version());
+        while(fox_fw_ver && *fox_fw_ver && (*fox_fw_ver < '0' || *fox_fw_ver > '9')) fox_fw_ver++;
+        if(fox_fw_ver && *fox_fw_ver) {
+            char fox_ver_buf[24];
+            snprintf(fox_ver_buf, sizeof(fox_ver_buf), "%s", fox_fw_ver);
+            const int vbold_gap = 1;
+            int vtotal = 0;
+            for(const char* vp = fox_ver_buf; *vp; vp++)
+                vtotal += (int)canvas_glyph_width(gui->canvas, (uint16_t)(uint8_t)*vp) + vbold_gap;
+            vtotal -= vbold_gap;
+            int vx = 64 - vtotal / 2;
+            for(const char* vp = fox_ver_buf; *vp; vp++) {
+                char vch[2] = {*vp, 0};
+                canvas_draw_str_aligned(gui->canvas, vx, 12, AlignLeft, AlignBottom, vch);
+                canvas_draw_str_aligned(gui->canvas, vx + 1, 12, AlignLeft, AlignBottom, vch);
+                vx += (int)canvas_glyph_width(gui->canvas, (uint16_t)(uint8_t)*vp) + vbold_gap;
+            }
+        }
+    }
+#endif
 
     if(!gui->statusbar_show_icons) return;
 
@@ -482,7 +509,7 @@ static void gui_screenshot_capture(Gui* gui) {
     gui->screenshot_overlay_active = true;
     gui_unlock(gui);
 
-    uint8_t xbm[GUI_SCREENSHOT_BYTES];
+    uint8_t* xbm = malloc(GUI_SCREENSHOT_BYTES);
     gui_screenshot_to_xbm(canvas_get_buffer(gui->canvas), xbm);
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
@@ -500,6 +527,7 @@ static void gui_screenshot_capture(Gui* gui) {
     }
     storage_file_close(file);
     storage_file_free(file);
+    free(xbm);
     furi_string_free(path);
     furi_record_close(RECORD_STORAGE);
 
@@ -567,11 +595,14 @@ static void gui_input(Gui* gui, InputEvent* input_event) {
         return;
     }
 
-    if(gui_screenshot_check_combo(gui, input_event)) {
-        return;
+    const bool captured = gui_screenshot_check_combo(gui, input_event) ||
+                          gui->screenshot_overlay_active;
+    const bool is_delivered_release = input_event->type == InputTypeRelease &&
+                                      (gui->delivered_input & key_bit);
+    if(input_event->type == InputTypePress || input_event->type == InputTypeRelease) {
+        gui->delivered_input &= ~key_bit;
     }
-
-    if(gui->screenshot_overlay_active) {
+    if(captured && !is_delivered_release) {
         return;
     }
 
@@ -597,6 +628,9 @@ static void gui_input(Gui* gui, InputEvent* input_event) {
         }
 
         if(view_port && view_port == gui->ongoing_input_view_port) {
+            if(input_event->type == InputTypePress) {
+                gui->delivered_input |= key_bit;
+            }
             view_port_input(view_port, input_event);
         } else if(gui->ongoing_input_view_port && input_event->type == InputTypeRelease) {
             FURI_LOG_D(

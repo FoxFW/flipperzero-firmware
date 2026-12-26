@@ -1,0 +1,187 @@
+#include "ibutton_worker_i.h"
+
+#include <core/check.h>
+#include <core/kernel.h>
+#include <core/record.h>
+
+#include <furi_hal_rfid.h>
+#include <power/power_service/power.h>
+
+#include "ibutton_protocols.h"
+
+#define IBUTTON_WORKER_WRITE_FIRST_WAIT_MS 100
+
+static void ibutton_worker_mode_idle_start(iButtonWorker* worker);
+static void ibutton_worker_mode_idle_tick(iButtonWorker* worker);
+static void ibutton_worker_mode_idle_stop(iButtonWorker* worker);
+
+static void ibutton_worker_mode_emulate_start(iButtonWorker* worker);
+static void ibutton_worker_mode_emulate_tick(iButtonWorker* worker);
+static void ibutton_worker_mode_emulate_stop(iButtonWorker* worker);
+
+static void ibutton_worker_mode_read_start(iButtonWorker* worker);
+static void ibutton_worker_mode_read_tick(iButtonWorker* worker);
+static void ibutton_worker_mode_read_stop(iButtonWorker* worker);
+
+static void ibutton_worker_mode_write_common_start(iButtonWorker* worker);
+static void ibutton_worker_mode_write_id_tick(iButtonWorker* worker);
+static void ibutton_worker_mode_write_copy_tick(iButtonWorker* worker);
+static void ibutton_worker_mode_write_common_stop(iButtonWorker* worker);
+
+const iButtonWorkerModeType ibutton_worker_modes[] = {
+    {
+        .quant = FuriWaitForever,
+        .start = ibutton_worker_mode_idle_start,
+        .tick = ibutton_worker_mode_idle_tick,
+        .stop = ibutton_worker_mode_idle_stop,
+    },
+    {
+        .quant = 100,
+        .start = ibutton_worker_mode_read_start,
+        .tick = ibutton_worker_mode_read_tick,
+        .stop = ibutton_worker_mode_read_stop,
+    },
+    {
+        .quant = 1000,
+        .start = ibutton_worker_mode_write_common_start,
+        .tick = ibutton_worker_mode_write_id_tick,
+        .stop = ibutton_worker_mode_write_common_stop,
+    },
+    {
+        .quant = 1000,
+        .start = ibutton_worker_mode_write_common_start,
+        .tick = ibutton_worker_mode_write_copy_tick,
+        .stop = ibutton_worker_mode_write_common_stop,
+    },
+    {
+        .quant = 1000,
+        .start = ibutton_worker_mode_emulate_start,
+        .tick = ibutton_worker_mode_emulate_tick,
+        .stop = ibutton_worker_mode_emulate_stop,
+    },
+};
+
+void ibutton_worker_mode_idle_start(iButtonWorker* worker) {
+    UNUSED(worker);
+}
+
+void ibutton_worker_mode_idle_tick(iButtonWorker* worker) {
+    UNUSED(worker);
+}
+
+void ibutton_worker_mode_idle_stop(iButtonWorker* worker) {
+    UNUSED(worker);
+}
+
+void ibutton_worker_mode_read_start(iButtonWorker* worker) {
+    UNUSED(worker);
+    Power* power = furi_record_open(RECORD_POWER);
+    power_enable_otg(power, true);
+    furi_record_close(RECORD_POWER);
+}
+
+void ibutton_worker_mode_read_tick(iButtonWorker* worker) {
+    if(ibutton_protocols_read(worker->protocols, worker->key)) {
+        if(worker->read_cb != NULL) {
+            worker->read_cb(worker->cb_ctx);
+        }
+
+        ibutton_worker_switch_mode(worker, iButtonWorkerModeIdle);
+    }
+}
+
+void ibutton_worker_mode_read_stop(iButtonWorker* worker) {
+    UNUSED(worker);
+    Power* power = furi_record_open(RECORD_POWER);
+    power_enable_otg(power, false);
+    furi_record_close(RECORD_POWER);
+}
+
+void ibutton_worker_mode_emulate_start(iButtonWorker* worker) {
+    furi_assert(worker->key);
+
+    furi_hal_rfid_pins_reset();
+    furi_hal_rfid_pin_pull_pulldown();
+
+    ibutton_protocols_emulate_start(worker->protocols, worker->key);
+}
+
+void ibutton_worker_mode_emulate_tick(iButtonWorker* worker) {
+    UNUSED(worker);
+}
+
+void ibutton_worker_mode_emulate_stop(iButtonWorker* worker) {
+    furi_assert(worker->key);
+
+    ibutton_protocols_emulate_stop(worker->protocols, worker->key);
+
+    furi_hal_rfid_pins_reset();
+}
+
+void ibutton_worker_write_report(iButtonWorker* worker, iButtonWorkerWriteResult result) {
+    if(worker->write_cb) worker->write_cb(worker->cb_ctx, result);
+}
+
+void ibutton_worker_mode_write_common_start(iButtonWorker* worker) {
+    worker->write_target = iButtonWriteTargetMax;
+    worker->wait = IBUTTON_WORKER_WRITE_FIRST_WAIT_MS;
+
+    Power* power = furi_record_open(RECORD_POWER);
+    power_enable_otg(power, true);
+    furi_record_close(RECORD_POWER);
+}
+
+static void ibutton_worker_write_set_target(iButtonWriteTarget target, void* context) {
+    iButtonWorker* worker = context;
+
+    worker->write_target = target;
+    if(!worker->write_cb) return;
+
+    ibutton_worker_write_report(worker, iButtonWorkerWriteStartTarget);
+    furi_delay_ms(50);
+}
+
+static bool ibutton_worker_write_aborted(void* context) {
+    iButtonWorker* worker = context;
+
+    return furi_message_queue_get_count(worker->messages) > 0;
+}
+
+void ibutton_worker_mode_write_id_tick(iButtonWorker* worker) {
+    furi_assert(worker->key);
+
+    const iButtonWriteTargetMask supported =
+        ibutton_protocols_get_write_targets(worker->protocols, worker->key);
+    if((supported & worker->write_target_mask) == 0) {
+        ibutton_worker_write_report(worker, iButtonWorkerWriteNoEnabledTarget);
+        ibutton_worker_switch_mode(worker, iButtonWorkerModeIdle);
+        return;
+    }
+
+    const iButtonWriteTargetContext write_ctx = {
+        .mask = worker->write_target_mask,
+        .target_cb = ibutton_worker_write_set_target,
+        .context = worker,
+        .abort_cb = ibutton_worker_write_aborted,
+    };
+
+    const bool success =
+        ibutton_protocols_write_id_targets(worker->protocols, worker->key, &write_ctx);
+    ibutton_worker_write_report(
+        worker, success ? iButtonWorkerWriteOK : iButtonWorkerWriteNoDetect);
+}
+
+void ibutton_worker_mode_write_copy_tick(iButtonWorker* worker) {
+    furi_assert(worker->key);
+
+    const bool success = ibutton_protocols_write_copy(worker->protocols, worker->key);
+    ibutton_worker_write_report(
+        worker, success ? iButtonWorkerWriteOK : iButtonWorkerWriteNoDetect);
+}
+
+void ibutton_worker_mode_write_common_stop(iButtonWorker* worker) {
+    UNUSED(worker);
+    Power* power = furi_record_open(RECORD_POWER);
+    power_enable_otg(power, false);
+    furi_record_close(RECORD_POWER);
+}

@@ -40,6 +40,8 @@ typedef enum {
     TypeScript, TypeSettings, TypeMusic, TypeFile, TypeText, TypeImage, TypeBmp, TypeUnknown,
 } FFVFileType;
 
+#define FFV_ICON_BYTES 21
+
 #define ROW_HEADER_H  14
 #define ROW_ITEM_H    12
 #define ROW_VISIBLE    4
@@ -1174,7 +1176,7 @@ static bool ffv_item_cb(FuriString* path, void* ctx, uint8_t** icon, FuriString*
     if(t == TypeApp && app) {
         flipper_application_load_name_and_icon(path, app->storage, icon, name);
     }
-    *icon=(uint8_t*)ffv_icon(t);
+    memcpy(*icon,ffv_icon(t),FFV_ICON_BYTES);
     return true;
 }
 

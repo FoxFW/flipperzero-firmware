@@ -11,6 +11,7 @@
 #define FURI_HAL_NFC_ISO14443A_LISTENER_FDT_COMP_FC (INT32_MAX)
 
 static Iso14443_3aSignal* iso14443_3a_signal = NULL;
+static bool iso14443_3a_transparent_tx_done = false;
 
 static FuriHalNfcError furi_hal_nfc_iso14443a_common_init(const FuriHalSpiBusHandle* handle) {
 
@@ -93,6 +94,7 @@ static FuriHalNfcError furi_hal_nfc_iso14443a_listener_init(const FuriHalSpiBusH
     st25r3916_get_irq(handle);
 
     st25r3916_mask_irq(handle, ~interrupts);
+    iso14443_3a_transparent_tx_done = false;
 
     st25r3916_clear_reg_bits(
         handle, ST25R3916_REG_PASSIVE_TARGET, ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a);
@@ -112,7 +114,19 @@ static FuriHalNfcError furi_hal_nfc_iso14443a_listener_deinit(const FuriHalSpiBu
     return FuriHalNfcErrorNone;
 }
 
+bool furi_hal_nfc_iso14443a_listener_is_woken_from_halt(void) {
+    uint8_t pta_state = 0;
+    st25r3916_read_reg(
+        &furi_hal_spi_bus_handle_nfc, ST25R3916_REG_PASSIVE_TARGET_STATUS, &pta_state);
+    return (pta_state & ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_state_mask) ==
+           ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_active_x;
+}
+
 static FuriHalNfcEvent furi_hal_nfc_iso14443_3a_listener_wait_event(uint32_t timeout_ms) {
+    if(iso14443_3a_transparent_tx_done) {
+        iso14443_3a_transparent_tx_done = false;
+        furi_hal_nfc_listener_tx_check_field(0);
+    }
     FuriHalNfcEvent event = furi_hal_nfc_wait_event_common(timeout_ms);
     const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
 
@@ -208,6 +222,15 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
     uint8_t uid_len,
     uint8_t* atqa,
     uint8_t sak) {
+    return furi_hal_nfc_iso14443a_listener_set_col_res_data_ex(uid, uid_len, atqa, sak, 0);
+}
+
+FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data_ex(
+    uint8_t* uid,
+    uint8_t uid_len,
+    uint8_t* atqa,
+    uint8_t sak,
+    uint8_t sak_cl1) {
     furi_check(uid);
     furi_check(atqa);
 
@@ -235,6 +258,10 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
     pt_memory[11] = atqa[1];
     if(uid_len == 4) {
         pt_memory[12] = sak & ~0x04;
+    } else if(sak_cl1) {
+        pt_memory[12] = sak_cl1;
+    } else if(uid_len == 7 && uid[0] == 0x04 && atqa[0] == 0x44 && atqa[1] == 0x03 && sak == 0x20) {
+        pt_memory[12] = 0x24;
     } else {
         pt_memory[12] = 0x04;
     }
@@ -252,17 +279,12 @@ FuriHalNfcError furi_hal_nfc_iso4443a_listener_tx(
     size_t tx_bits) {
     FuriHalNfcError error = FuriHalNfcErrorNone;
 
-    do {
-        error = furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits);
-        if(error != FuriHalNfcErrorNone) break;
-
-        bool tx_end = furi_hal_nfc_event_wait_for_specific_irq(handle, ST25R3916_IRQ_MASK_TXE, 10);
-        if(!tx_end) {
-            error = FuriHalNfcErrorCommunicationTimeout;
-            break;
-        }
-
-    } while(false);
+    const uint32_t irq = furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits);
+    const uint32_t tx_ms = 10 + tx_bits * 9 / 8 * 128 / (FURI_HAL_NFC_CARRIER_HZ / 1000);
+    const uint32_t tx_irq =
+        furi_hal_nfc_event_wait_for_specific_irq(handle, ST25R3916_IRQ_MASK_TXE, tx_ms);
+    if(!(tx_irq & ST25R3916_IRQ_MASK_TXE)) error = FuriHalNfcErrorCommunicationTimeout;
+    furi_hal_nfc_listener_tx_check_field(irq | tx_irq);
 
     return error;
 }
@@ -288,6 +310,7 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_tx_custom_parity(
 
     furi_hal_spi_bus_handle_init(&furi_hal_spi_bus_handle_nfc);
     st25r3916_direct_cmd(handle, ST25R3916_CMD_UNMASK_RECEIVE_DATA);
+    iso14443_3a_transparent_tx_done = true;
 
     return FuriHalNfcErrorNone;
 }

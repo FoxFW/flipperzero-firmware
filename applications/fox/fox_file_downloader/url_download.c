@@ -308,8 +308,13 @@ static bool download_attempt(App* app, char* error_msg, size_t error_msg_size) {
             break;
         }
 
-        storage_file_write(file, stream_buf, chunk_got);
-        add_progress_bytes(app, (uint32_t)chunk_got);
+        const size_t written = storage_file_write(file, stream_buf, chunk_got);
+        add_progress_bytes(app, (uint32_t)written);
+        if(written != chunk_got) {
+            snprintf(error_msg, error_msg_size, "SD card full?");
+            stream_ok = false;
+            break;
+        }
     }
 
     esp_at_end_raw(app->esp_at);

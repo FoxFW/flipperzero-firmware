@@ -36,7 +36,6 @@
         "infrared",
         "assets",
         "one_wire",
-        "ibutton",
         "mbedtls",
         "flipper_application",
         "u8g2",

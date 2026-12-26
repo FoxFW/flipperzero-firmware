@@ -467,6 +467,8 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
         subghz->rpc_ctx = NULL;
     }
 
+    subghz_decode_raw_worker_free(subghz);
+
     subghz_txrx_speaker_off(subghz->txrx);
     subghz_txrx_stop(subghz->txrx);
     subghz_txrx_sleep(subghz->txrx);
@@ -659,6 +661,19 @@ int32_t subghz_app(void* p) {
                 char buf[32] = {0};
                 uint16_t read = storage_file_read(f, buf, sizeof(buf) - 1);
                 buf[read] = '\0';
+                if(storage_file_exists(storage, "/ext/apps_data/subghz/.focus_tick")) {
+                    File* ft = storage_file_alloc(storage);
+                    if(storage_file_open(
+                           ft, "/ext/apps_data/subghz/.focus_tick", FSAM_READ, FSOM_OPEN_EXISTING)) {
+                        uint32_t saved_tick = 0;
+                        if(storage_file_read(ft, &saved_tick, sizeof(saved_tick)) == sizeof(saved_tick) &&
+                           furi_get_tick() < saved_tick) {
+                            buf[0] = '\0';
+                        }
+                    }
+                    storage_file_close(ft);
+                    storage_file_free(ft);
+                }
                 strncpy(focus_menu_content, buf, sizeof(focus_menu_content) - 1);
                                 if(strcmp(buf, "menu:freq") == 0) {
                     menu_focus_index = SubmenuIndexFrequencyAnalyzer;
@@ -693,6 +708,7 @@ int32_t subghz_app(void* p) {
             storage_file_close(f);
             storage_file_free(f);
             storage_simply_remove(storage, "/ext/apps_data/subghz/.focus_menu");
+            storage_simply_remove(storage, "/ext/apps_data/subghz/.focus_tick");
 
             if(storage_file_exists(storage, "/ext/apps_data/subghz/.focus_file")) {
                 storage_simply_remove(storage, "/ext/apps_data/subghz/.focus_file");
@@ -703,6 +719,23 @@ int32_t subghz_app(void* p) {
             if(storage_file_open(f, "/ext/apps_data/subghz/.focus_file", FSAM_READ, FSOM_OPEN_EXISTING)) {
                 uint16_t read = storage_file_read(f, focus_file_buf, sizeof(focus_file_buf) - 1);
                 focus_file_buf[read] = '\0';
+
+                if(storage_file_exists(storage, "/ext/apps_data/subghz/.focus_tick")) {
+                    File* ft = storage_file_alloc(storage);
+                    if(storage_file_open(
+                           ft, "/ext/apps_data/subghz/.focus_tick", FSAM_READ, FSOM_OPEN_EXISTING)) {
+                        uint32_t saved_tick = 0;
+                        if(storage_file_read(ft, &saved_tick, sizeof(saved_tick)) ==
+                               sizeof(saved_tick) &&
+                           furi_get_tick() < saved_tick) {
+                            read = 0;
+                            focus_file_buf[0] = '\0';
+                            focus_file_existed = false;
+                        }
+                    }
+                    storage_file_close(ft);
+                    storage_file_free(ft);
+                }
 
                 if(read > 0) {
                     const char* prefix = "rawreturn:";
@@ -728,6 +761,7 @@ int32_t subghz_app(void* p) {
             storage_file_close(f);
             storage_file_free(f);
             storage_simply_remove(storage, "/ext/apps_data/subghz/.focus_file");
+            storage_simply_remove(storage, "/ext/apps_data/subghz/.focus_tick");
         }
 
         if(subghz_add_manual_read_handoff(storage, &add_manual_handoff)) {
@@ -906,6 +940,7 @@ int32_t subghz_app(void* p) {
     furi_hal_power_suppress_charge_enter();
 
     view_dispatcher_run(subghz->view_dispatcher);
+    scene_manager_stop(subghz->scene_manager);
 
     furi_hal_power_suppress_charge_exit();
 

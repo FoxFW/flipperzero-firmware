@@ -313,23 +313,15 @@ static bool evaluate_condition(ScriptEngine* engine, const char* cond_str) {
  * ════════════════════════════════════════════════════════════════════════════ */
 
 /** Type a single character (press + release, handles shift for uppercase/symbols) */
-static void type_char(char ch) {
+static void type_char(ScriptEngine* engine, char ch) {
     if((unsigned char)ch < 0x20 || (unsigned char)ch > 0x7E) return;
 
-    /* Use the badusb_ascii_to_hid table declared in ducky_parser.h */
-    uint16_t mapped = badusb_ascii_to_hid[(unsigned char)ch - 0x20];
-    bool need_shift = (mapped & 0x8000) != 0;
-    uint16_t keycode = mapped & 0x7FFF;
+    uint16_t keycode = badusb_layout_get(&engine->layout, ch);
+    if(keycode == 0) return;
 
-    if(need_shift) {
-        furi_hal_hid_kb_press(KEY_MOD_LEFT_SHIFT | keycode);
-        furi_delay_ms(10);
-        furi_hal_hid_kb_release(KEY_MOD_LEFT_SHIFT | keycode);
-    } else {
-        furi_hal_hid_kb_press(keycode);
-        furi_delay_ms(10);
-        furi_hal_hid_kb_release(keycode);
-    }
+    furi_hal_hid_kb_press(keycode);
+    furi_delay_ms(10);
+    furi_hal_hid_kb_release(keycode);
     /* Minimum inter-key gap so Windows HID driver registers each keystroke.
      * 2ms hold + 0ms gap was too fast — Windows 11 dropped characters. */
     furi_delay_ms(5);
@@ -338,7 +330,7 @@ static void type_char(char ch) {
 /** Type a string character-by-character with optional inter-character delay */
 static void type_string(ScriptEngine* engine, const char* str) {
     for(size_t i = 0; str[i]; i++) {
-        type_char(str[i]);
+        type_char(engine, str[i]);
         if(engine->default_string_delay > 0) {
             furi_delay_ms(adjusted_delay(engine, engine->default_string_delay));
         }
@@ -600,6 +592,7 @@ void script_engine_init(ScriptEngine* engine) {
     engine->speed_multiplier = 1.0f;
     engine->default_delay = 0;
     engine->default_string_delay = 0;
+    badusb_layout_set_default(&engine->layout);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -779,6 +772,13 @@ void script_engine_run(ScriptEngine* engine) {
             engine->default_string_delay = (uint16_t)tok->int_value;
             break;
 
+        case TokenDuckyLang: {
+            Storage* storage = furi_record_open(RECORD_STORAGE);
+            badusb_layout_load(storage, &engine->layout, tok->str_value);
+            furi_record_close(RECORD_STORAGE);
+            break;
+        }
+
         case TokenKey:
         case TokenEnter:
         case TokenTab:
@@ -822,7 +822,7 @@ void script_engine_run(ScriptEngine* engine) {
                 press_single_key(tok->keycodes[0]);
             } else {
                 /* Resolve from str_value */
-                uint16_t kc = ducky_parser_resolve_keyname(tok->str_value);
+                uint16_t kc = ducky_parser_resolve_keyname(tok->str_value, &engine->layout);
                 if(kc) press_single_key(kc);
             }
             break;
@@ -861,7 +861,8 @@ void script_engine_run(ScriptEngine* engine) {
                         if(prev_tok->keycode_count > 0) {
                             press_single_key(prev_tok->keycodes[0]);
                         } else {
-                            uint16_t kc = ducky_parser_resolve_keyname(prev_tok->str_value);
+                            uint16_t kc =
+                                ducky_parser_resolve_keyname(prev_tok->str_value, &engine->layout);
                             if(kc) press_single_key(kc);
                         }
                     }

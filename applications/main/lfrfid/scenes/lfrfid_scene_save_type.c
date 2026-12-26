@@ -17,24 +17,32 @@ void lfrfid_scene_save_type_on_enter(void* context) {
     SaveTypeCtx* state = malloc(sizeof(SaveTypeCtx));
     FuriString* protocol_string = furi_string_alloc();
     for(uint8_t i = 0; i < LFRFIDProtocolMax; i++) {
-        if((strcmp(
-                protocol_dict_get_manufacturer(app->dict, i),
-                protocol_dict_get_name(app->dict, i)) != 0) &&
-           (strcmp(protocol_dict_get_manufacturer(app->dict, i), "N/A") != 0)) {
-            furi_string_printf(
-                protocol_string,
-                "%s %s",
-                protocol_dict_get_manufacturer(app->dict, i),
-                protocol_dict_get_name(app->dict, i));
-        } else {
-            furi_string_printf(protocol_string, "%s", protocol_dict_get_name(app->dict, i));
-        }
+        lfrfid_manual_format_get_label(i, protocol_string);
         submenu_add_item(
             submenu,
             furi_string_get_cstr(protocol_string),
             i,
             lfrfid_scene_save_type_submenu_callback,
             app);
+
+        size_t extra = 0;
+        size_t extra_count = 0;
+        if(i == LFRFIDProtocolEM4100_16) {
+            extra = LFRFID_MANUAL_FORMAT_CASI;
+            extra_count = 1;
+        } else if(i == LFRFIDProtocolH10301) {
+            extra = LFRFID_MANUAL_FORMAT_HID;
+            extra_count = LFRFID_HID_FORMAT_COUNT;
+        }
+        for(; extra_count > 0; extra++, extra_count--) {
+            lfrfid_manual_format_get_label(extra, protocol_string);
+            submenu_add_item(
+                submenu,
+                furi_string_get_cstr(protocol_string),
+                extra,
+                lfrfid_scene_save_type_submenu_callback,
+                app);
+        }
     }
     furi_string_free(protocol_string);
 
@@ -57,9 +65,13 @@ bool lfrfid_scene_save_type_on_event(void* context, SceneManagerEvent event) {
     furi_check(state);
 
     if(event.type == SceneManagerEventTypeCustom) {
-        app->protocol_id = event.event;
+        app->manual_format = event.event;
+        app->protocol_id = lfrfid_manual_format_protocol(event.event);
         state->line_sel = event.event;
-        scene_manager_next_scene(app->scene_manager, LfRfidSceneSaveData);
+        scene_manager_next_scene(
+            app->scene_manager,
+            lfrfid_manual_format_fields_count(event.event) > 0 ? LfRfidSceneSaveMethod :
+                                                                 LfRfidSceneSaveData);
         consumed = true;
     }
 
